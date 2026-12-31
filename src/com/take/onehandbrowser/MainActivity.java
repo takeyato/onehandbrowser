@@ -90,8 +90,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 7;
-    private static final String VERSION_NAME = "0.7";
+    private static final int VERSION_CODE = 8;
+    private static final String VERSION_NAME = "0.8";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -462,7 +462,7 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 String url = req.getUrl().toString();
-                if (url.endsWith(".user.js")) {
+                if (url.contains(".user.js")) {
                     promptInstallExtension(url);
                     return true;
                 }
@@ -795,6 +795,11 @@ public class MainActivity extends Activity {
         if (input == null) return;
         String q = input.trim();
         if (q.isEmpty()) return;
+        if (q.contains(".user.js")) {
+            String u = q.startsWith("http") ? q : "https://" + q;
+            promptInstallExtension(u);
+            return;
+        }
         String url;
         if (q.startsWith("http://") || q.startsWith("https://") || q.startsWith("about:")) {
             url = q;
@@ -1210,7 +1215,14 @@ public class MainActivity extends Activity {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(15000);
-        conn.setRequestProperty("User-Agent", "OneHandBrowser/" + VERSION_NAME);
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) "
+                + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 "
+                + "Mobile Safari/537.36 OneHandBrowser/" + VERSION_NAME);
+        conn.setInstanceFollowRedirects(true);
+        int code = conn.getResponseCode();
+        if (code < 200 || code >= 300) {
+            throw new java.io.IOException("HTTP " + code);
+        }
         StringBuilder sb = new StringBuilder();
         try (BufferedReader r = new BufferedReader(
                 new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
@@ -2235,7 +2247,8 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this,
-                        "取得できませんでした", Toast.LENGTH_SHORT).show());
+                        "取得できませんでした: " + e.getMessage(),
+                        Toast.LENGTH_LONG).show());
             }
         }).start();
     }
