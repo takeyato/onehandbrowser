@@ -1,1 +1,1 @@
-{"versionCode": 3, "versionName": "0.3", "apkUrl": "https://github.com/takeyato/onehandbrowser/releases/download/v0.3/OneHandBrowser_v0.3.apk", "notes": "・GitHub経由の自動アップデートに対応\n・URL設定なしで起動時に更新確認"}
+{"versionCode": 4, "versionName": "0.4", "apkUrl": "https://github.com/takeyato/onehandbrowser/releases/download/v0.4/OneHandBrowser_v0.4.apk", "notes": "・プライバシー強化（トラッキング防止、Cookie遮断、追跡パラメータ除去、HTTPS優先）\n・タブレット向け下部タブバーと大きなボタン\n・Firefox/Chromeブックマークのインポート/エクスポート"}
