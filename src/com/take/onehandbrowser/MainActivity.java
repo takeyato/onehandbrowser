@@ -10,7 +10,9 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.net.http.SslError;
@@ -29,6 +31,7 @@ import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.DownloadListener;
 import android.webkit.GeolocationPermissions;
 import android.webkit.PermissionRequest;
@@ -60,6 +63,7 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -71,6 +75,8 @@ import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
@@ -82,8 +88,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 4;
-    private static final String VERSION_NAME = "0.4";
+    private static final int VERSION_CODE = 5;
+    private static final String VERSION_NAME = "0.5";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -109,6 +115,11 @@ public class MainActivity extends Activity {
     private HorizontalScrollView tabStripScroll;
     private LinearLayout tabStrip;
     private final AtomicInteger blockedCount = new AtomicInteger(0);
+    private LinearLayout rootLayout;
+    private String fullUrl = "";
+    private final Set<String> filterHosts = new HashSet<>();
+    private final List<String> cosmeticSelectors = new ArrayList<>();
+    private final Map<WebView, Bitmap> favicons = new IdentityHashMap<>();
     private LinearLayout findBar;
     private EditText findInput;
     private String searchTemplate = "https://duckduckgo.com/?q=%s";
@@ -164,6 +175,8 @@ public class MainActivity extends Activity {
             }
         }
         applyHandedness();
+        applyTheme();
+        loadFilterLists();
         updateChrome();
         maybeAutoCheck();
     }
@@ -178,6 +191,7 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
+        rootLayout = root;
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.rgb(17, 24, 39));
 
@@ -272,6 +286,15 @@ public class MainActivity extends Activity {
             address.setText(url);
             loadInput(url);
             hideKeyboard();
+        });
+        address.setOnFocusChangeListener((v, hasFocus) -> {
+            if (hasFocus && fullUrl != null && !fullUrl.isEmpty()
+                    && !HOME.equals(fullUrl)) {
+                address.setText(fullUrl);
+                address.selectAll();
+            } else if (!hasFocus) {
+                updateChrome();
+            }
         });
         address.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_GO
@@ -390,7 +413,24 @@ public class MainActivity extends Activity {
                     WebView view, WebResourceRequest req) {
                 if (!req.isForMainFrame() && prefs.getBoolean("adblock", true)) {
                     String host = req.getUrl().getHost();
+                    if (host != null && prefs.getBoolean("block3pScripts", false)) {
+                        String dest = req.getRequestHeaders().get("Sec-Fetch-Dest");
+                        String pageHost = view.getUrl() == null ? null
+                                : Uri.parse(view.getUrl()).getHost();
+                        if (pageHost != null && !host.equals(pageHost)
+                                && !host.endsWith("." + pageHost)
+                                && ("script".equals(dest) || "iframe".equals(dest))) {
+                            blockedCount.incrementAndGet();
+                            return new WebResourceResponse("text/plain", "utf-8",
+                                    new ByteArrayInputStream(new byte[0]));
+                        }
+                    }
                     if (host != null) {
+                        if (isFilterBlocked(host)) {
+                            blockedCount.incrementAndGet();
+                            return new WebResourceResponse("text/plain", "utf-8",
+                                    new ByteArrayInputStream(new byte[0]));
+                        }
                         for (String blocked : blockedHosts) {
                             if (host.equals(blocked) || host.endsWith("." + blocked)) {
                                 blockedCount.incrementAndGet();
@@ -413,9 +453,41 @@ public class MainActivity extends Activity {
                     if (prefs.getBoolean("adblock", true)) {
                         js.append("try{var st=document.createElement('style');"
                                 + "st.textContent='ins.adsbygoogle,[id*=\"google_ads\"],"
-                                + "[class*=\"ad-banner\"],[class*=\"adsbygoogle\"]"
+                                + "[class*=\"ad-banner\"],[class*=\"adsbygoogle\"],"
+                                + "[class*=\"cookie-banner\"],[id*=\"cookie-consent\"],"
+                                + "[class*=\"consent-banner\"]"
                                 + "{display:none!important}';"
                                 + "document.head.appendChild(st);}catch(e){}");
+                        if (!cosmeticSelectors.isEmpty()) {
+                            StringBuilder css = new StringBuilder();
+                            int limit = Math.min(cosmeticSelectors.size(), 800);
+                            for (int i = 0; i < limit; i++) {
+                                if (i > 0) css.append(',');
+                                css.append(cosmeticSelectors.get(i));
+                            }
+                            js.append("try{var st2=document.createElement('style');"
+                                    + "st2.textContent=")
+                                    .append(JSONObject.quote(css.toString()
+                                            + "{display:none!important}"))
+                                    .append(";document.head.appendChild(st2);}catch(e){}");
+                        }
+                        String host = Uri.parse(url).getHost();
+                        String hidden = prefs.getString("hidden_" + host, "");
+                        if (hidden != null && !hidden.isEmpty()) {
+                            js.append("try{var st3=document.createElement('style');"
+                                    + "st3.textContent=")
+                                    .append(JSONObject.quote(hidden
+                                            + "{display:none!important}"))
+                                    .append(";document.head.appendChild(st3);}catch(e){}");
+                        }
+                    }
+                    if (prefs.getBoolean("forceDark", false)) {
+                        js.append("try{var dk=document.createElement('style');"
+                                + "dk.textContent='html{filter:invert(1) hue-rotate(180deg)"
+                                + " !important;background:#111!important}"
+                                + "img,video,canvas,picture{filter:invert(1)"
+                                + " hue-rotate(180deg)!important}';"
+                                + "document.head.appendChild(dk);}catch(e){}");
                     }
                     view.evaluateJavascript(js.toString(), null);
                     if (prefs.getBoolean("allowCustomJs", false)
@@ -452,6 +524,11 @@ public class MainActivity extends Activity {
             }
             @Override public void onReceivedTitle(WebView view, String title) {
                 if (view == currentWeb()) updateChrome();
+                refreshTabStrip();
+            }
+            @Override public void onReceivedIcon(WebView view, Bitmap icon) {
+                if (icon != null) favicons.put(view, icon);
+                refreshTabStrip();
             }
             @Override public boolean onCreateWindow(WebView view, boolean dialog,
                     boolean userGesture, android.os.Message resultMsg) {
@@ -599,13 +676,29 @@ public class MainActivity extends Activity {
     private void updateChrome() {
         if (tabs.isEmpty() || address == null) return;
         WebView web = currentWeb();
-        tabBtn.setText(String.valueOf(tabs.size()));
+        boolean labels = prefs.getBoolean("buttonLabels", true);
+        backBtn.setText(labels ? "‹\n戻る" : "‹");
+        forwardBtn.setText(labels ? "›\n進む" : "›");
+        reloadBtn.setText(labels ? "↻\n更新" : "↻");
+        tabBtn.setText(labels ? tabs.size() + "\nタブ" : String.valueOf(tabs.size()));
+        menuBtn.setText(labels ? "☰\nメニュー" : "☰");
+        int ts = labels ? 13 : (isTablet ? 24 : 21);
+        backBtn.setTextSize(ts); forwardBtn.setTextSize(ts);
+        reloadBtn.setTextSize(ts); tabBtn.setTextSize(ts); menuBtn.setTextSize(ts);
         backBtn.setAlpha(web.canGoBack() ? 1f : 0.35f);
         forwardBtn.setAlpha(web.canGoForward() ? 1f : 0.35f);
         refreshTabStrip();
+        String url = web.getUrl();
+        fullUrl = url == null ? "" : url;
         if (!address.hasFocus()) {
-            String url = web.getUrl();
-            address.setText(url == null || HOME.equals(url) ? "" : url);
+            if (url == null || HOME.equals(url)) {
+                address.setText("");
+            } else {
+                Uri uri = Uri.parse(url);
+                String host = uri.getHost();
+                String lock = url.startsWith("https://") ? "🔒 " : "";
+                address.setText(host == null ? url : lock + host);
+            }
         }
     }
 
@@ -696,6 +789,12 @@ public class MainActivity extends Activity {
                 leftHanded ? "右手用配置にする" : "左手用配置にする",
                 desktopMode ? "スマホ表示に戻す" : "PC表示にする",
                 "ページ内検索",
+                "📖 リーダーモード",
+                prefs.getBoolean("forceDark", false)
+                        ? "🌙 全ページダーク: ON" : "🌙 全ページダーク: OFF",
+                "🎨 UI設定",
+                "🛡 フィルタリスト更新",
+                "🚫 要素をブロック",
                 "文字サイズ",
                 "検索エンジン",
                 prefs.getBoolean("adblock", true) ? "広告ブロック: ON" : "広告ブロック: OFF",
@@ -744,9 +843,21 @@ public class MainActivity extends Activity {
                 break;
             case 9: toggleDesktop(); break;
             case 10: findInPage(); break;
-            case 11: chooseTextZoom(); break;
-            case 12: chooseSearchEngine(); break;
-            case 13: {
+            case 11: openReader(); break;
+            case 12: {
+                boolean on = !prefs.getBoolean("forceDark", false);
+                prefs.edit().putBoolean("forceDark", on).apply();
+                Toast.makeText(this, "全ページダーク " + (on ? "ON" : "OFF"),
+                        Toast.LENGTH_SHORT).show();
+                currentWeb().reload();
+                break;
+            }
+            case 13: showUiSettings(); break;
+            case 14: updateFilterLists(true); break;
+            case 15: startElementPicker(); break;
+            case 16: chooseTextZoom(); break;
+            case 17: chooseSearchEngine(); break;
+            case 18: {
                 boolean on = !prefs.getBoolean("adblock", true);
                 prefs.edit().putBoolean("adblock", on).apply();
                 Toast.makeText(this, "広告・トラッキングブロック " + (on ? "ON" : "OFF"),
@@ -754,16 +865,16 @@ public class MainActivity extends Activity {
                 currentWeb().reload();
                 break;
             }
-            case 14: showPrivacySettings(); break;
-            case 15: showPrivacyStatus(); break;
-            case 16: showDeleteData(); break;
-            case 17: copyText(currentWeb().getUrl()); break;
-            case 18: sharePage(); break;
-            case 19: setDefaultBrowser(); break;
-            case 20: checkUpdate(true); break;
-            case 21: showUpdateSettings(); break;
-            case 22: showVersion(); break;
-            case 23: loadHome(currentWeb()); break;
+            case 19: showPrivacySettings(); break;
+            case 20: showPrivacyStatus(); break;
+            case 21: showDeleteData(); break;
+            case 22: copyText(currentWeb().getUrl()); break;
+            case 23: sharePage(); break;
+            case 24: setDefaultBrowser(); break;
+            case 25: checkUpdate(true); break;
+            case 26: showUpdateSettings(); break;
+            case 27: showVersion(); break;
+            case 28: loadHome(currentWeb()); break;
         }
     }
 
@@ -1213,7 +1324,10 @@ public class MainActivity extends Activity {
     }
 
     private void refreshTabStrip() {
-        if (tabStrip == null || !isTablet) return;
+        if (tabStrip == null) return;
+        boolean show = isTablet && prefs.getBoolean("showTabStrip", true);
+        tabStripScroll.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
         tabStrip.removeAllViews();
         Button plus = new Button(this);
         plus.setText("＋");
@@ -1236,6 +1350,13 @@ public class MainActivity extends Activity {
             bg.setColor(i == current ? Color.rgb(37, 99, 235) : Color.rgb(31, 41, 55));
             bg.setCornerRadius(dp(14));
             chip.setBackground(bg);
+            Bitmap icon = favicons.get(tabs.get(i));
+            if (icon != null) {
+                Bitmap scaled = Bitmap.createScaledBitmap(icon, dp(20), dp(20), true);
+                chip.setCompoundDrawablesWithIntrinsicBounds(
+                        new BitmapDrawable(getResources(), scaled), null, null, null);
+                chip.setCompoundDrawablePadding(dp(6));
+            }
             chip.setOnClickListener(v -> showTab(index));
             chip.setOnLongClickListener(v -> { closeTab(index); return true; });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -1264,6 +1385,8 @@ public class MainActivity extends Activity {
                 {"allowCustomJs", "リモートのカスタムJSを実行", "0"},
                 {"autoUpdate", "アップデートを自動確認", "1"},
                 {"safeBrowsing", "セーフブラウジング（Google照会あり）", "0"},
+                {"block3pScripts", "外部スクリプト/フレームを遮断（強力）", "0"},
+                {"filterAutoUpdate", "フィルタリストを自動更新", "1"},
         };
         String[] labels = new String[defs.length];
         for (int i = 0; i < defs.length; i++) {
@@ -1495,6 +1618,341 @@ public class MainActivity extends Activity {
                         "エクスポートに失敗しました", Toast.LENGTH_SHORT).show());
             }
         }).start();
+    }
+
+
+    // ---------- theme / UI ----------
+
+    private int[] themeColors() {
+        String theme = prefs.getString("uiTheme", "dark");
+        if ("light".equals(theme)) {
+            return new int[]{Color.rgb(243, 244, 246), Color.WHITE,
+                    Color.rgb(17, 24, 39), Color.rgb(107, 114, 128)};
+        }
+        if ("sepia".equals(theme)) {
+            return new int[]{Color.rgb(244, 236, 216), Color.rgb(237, 224, 196),
+                    Color.rgb(67, 52, 34), Color.rgb(140, 120, 95)};
+        }
+        return new int[]{Color.rgb(17, 24, 39), Color.rgb(31, 41, 55),
+                Color.WHITE, Color.rgb(156, 163, 175)};
+    }
+
+    private void applyTheme() {
+        if (rootLayout == null) return;
+        int[] c = themeColors();
+        rootLayout.setBackgroundColor(c[0]);
+        webContainer.setBackgroundColor(c[0]);
+        bottomBar.setBackgroundColor(c[0]);
+        if (tabStripScroll != null) tabStripScroll.setBackgroundColor(c[0]);
+        if (findBar != null) findBar.setBackgroundColor(c[1]);
+        if (findInput != null) {
+            findInput.setTextColor(c[2]);
+            findInput.setHintTextColor(c[3]);
+        }
+        for (Button b : new Button[]{backBtn, forwardBtn, reloadBtn, tabBtn, menuBtn}) {
+            if (b != null) b.setTextColor(c[2]);
+        }
+        address.setTextColor(c[2]);
+        address.setHintTextColor(c[3]);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(c[1]);
+        bg.setCornerRadius(dp(24));
+        address.setBackground(bg);
+        refreshTabStrip();
+    }
+
+    private void showUiSettings() {
+        String theme = prefs.getString("uiTheme", "dark");
+        String themeName = "light".equals(theme) ? "ライト"
+                : "sepia".equals(theme) ? "セピア" : "ダーク";
+        String[] items = {
+                "テーマ: " + themeName + "（タップで切替）",
+                prefs.getBoolean("forceDark", false)
+                        ? "全ページダーク: ON" : "全ページダーク: OFF",
+                prefs.getBoolean("buttonLabels", true)
+                        ? "ボタンラベル: ON" : "ボタンラベル: OFF",
+                prefs.getBoolean("showTabStrip", true)
+                        ? "下部タブバー: ON" : "下部タブバー: OFF",
+                leftHanded ? "配置: 左手用" : "配置: 右手用",
+                "文字サイズ",
+        };
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("UI設定")
+                .setItems(items, (d, which) -> {
+                    switch (which) {
+                        case 0: {
+                            String next = "dark".equals(theme) ? "light"
+                                    : "light".equals(theme) ? "sepia" : "dark";
+                            prefs.edit().putString("uiTheme", next).apply();
+                            applyTheme();
+                            showUiSettings();
+                            break;
+                        }
+                        case 1:
+                            prefs.edit().putBoolean("forceDark",
+                                    !prefs.getBoolean("forceDark", false)).apply();
+                            currentWeb().reload();
+                            showUiSettings();
+                            break;
+                        case 2:
+                            prefs.edit().putBoolean("buttonLabels",
+                                    !prefs.getBoolean("buttonLabels", true)).apply();
+                            updateChrome();
+                            showUiSettings();
+                            break;
+                        case 3:
+                            prefs.edit().putBoolean("showTabStrip",
+                                    !prefs.getBoolean("showTabStrip", true)).apply();
+                            refreshTabStrip();
+                            showUiSettings();
+                            break;
+                        case 4:
+                            leftHanded = !leftHanded;
+                            prefs.edit().putBoolean("leftHanded", leftHanded).apply();
+                            applyHandedness();
+                            applyTheme();
+                            showUiSettings();
+                            break;
+                        case 5: chooseTextZoom(); break;
+                    }
+                })
+                .setNegativeButton("閉じる", null)
+                .show();
+        bottomize(dialog);
+    }
+
+    // ---------- reader mode ----------
+
+    private void openReader() {
+        String url = currentWeb().getUrl();
+        if (url == null || HOME.equals(url)) {
+            Toast.makeText(this, "記事ページで使ってください", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String script = "(function(){"
+                + "var clone=document.cloneNode(true);"
+                + "clone.querySelectorAll('script,style,nav,header,footer,aside,form,iframe,"
+                + "[class*=\\\"ad\\\"],[id*=\\\"ad\\\"],[class*=\\\"banner\\\"],"
+                + "[class*=\\\"sidebar\\\"],[class*=\\\"related\\\"],[class*=\\\"share\\\"]')"
+                + ".forEach(function(e){e.remove()});"
+                + "var main=clone.querySelector('article')||clone.querySelector('main')"
+                + "||clone.querySelector('[role=main]');"
+                + "if(!main){var best=null,bestLen=0;"
+                + "clone.querySelectorAll('div,section').forEach(function(e){"
+                + "var len=(e.innerText||'').length;"
+                + "if(len>bestLen){bestLen=len;best=e}});main=best||clone.body;}"
+                + "main.querySelectorAll('*').forEach(function(e){"
+                + "[...e.attributes].forEach(function(a){"
+                + "if(a.name.indexOf('on')===0||a.name==='style')e.removeAttribute(a.name)});});"
+                + "return JSON.stringify({title:document.title,html:main.innerHTML});"
+                + "})()";
+        currentWeb().evaluateJavascript(script, value -> {
+            try {
+                String json = new org.json.JSONTokener(value).nextValue().toString();
+                JSONObject o = new JSONObject(json);
+                showReader(url, o.optString("title", ""), o.optString("html", ""));
+            } catch (Exception e) {
+                Toast.makeText(this, "リーダーモードで抽出できませんでした",
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void showReader(String url, String title, String bodyHtml) {
+        String theme = prefs.getString("uiTheme", "dark");
+        String bg = "light".equals(theme) ? "#ffffff"
+                : "sepia".equals(theme) ? "#f4ecd8" : "#121212";
+        String fg = "dark".equals(theme) ? "#e5e7eb" : "#1f2937";
+        String html = "<!doctype html><html lang='ja'><head><meta charset='utf-8'>"
+                + "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                + "<style id='rs'>body{margin:0;padding:28px 22px 110px;background:" + bg
+                + ";color:" + fg + ";font-family:sans-serif;line-height:1.9;font-size:19px}"
+                + ".wrap{max-width:760px;margin:0 auto}h1{font-size:28px;line-height:1.4}"
+                + "img{max-width:100%;height:auto;border-radius:10px}"
+                + "a{color:#38bdf8}pre{overflow-x:auto}table{max-width:100%}"
+                + "#bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;"
+                + "padding:12px;background:rgba(17,24,39,.95)}"
+                + "#bar button{flex:1;padding:16px 4px;font-size:17px;border:0;"
+                + "border-radius:14px;background:#1f2937;color:#fff}</style></head><body>"
+                + "<div class='wrap'><h1>" + title.replace("<", "&lt;") + "</h1>"
+                + bodyHtml + "</div>"
+                + "<div id='bar'>"
+                + "<button onclick=\"location.href=" + JSONObject.quote(url) + "\">元に戻る</button>"
+                + "<button onclick='fs(-2)'>文字−</button>"
+                + "<button onclick='fs(2)'>文字＋</button>"
+                + "<button onclick='th()'>テーマ</button></div>"
+                + "<script>var size=19,themes=[['#121212','#e5e7eb'],"
+                + "['#ffffff','#1f2937'],['#f4ecd8','#433422']],ti="
+                + ("dark".equals(theme) ? 0 : "light".equals(theme) ? 1 : 2) + ";"
+                + "function fs(d){size=Math.max(14,Math.min(30,size+d));"
+                + "document.body.style.fontSize=size+'px'}"
+                + "function th(){ti=(ti+1)%3;document.body.style.background=themes[ti][0];"
+                + "document.body.style.color=themes[ti][1]}</script>"
+                + "</body></html>";
+        currentWeb().loadDataWithBaseURL(url, html, "text/html", "UTF-8", url);
+        Toast.makeText(this, "リーダーモード", Toast.LENGTH_SHORT).show();
+    }
+
+    // ---------- filter lists (Brave/uBlock style) ----------
+
+    private boolean isFilterBlocked(String host) {
+        String h = host;
+        while (true) {
+            if (filterHosts.contains(h)) return true;
+            int dot = h.indexOf('.');
+            if (dot < 0) return false;
+            h = h.substring(dot + 1);
+            if (!h.contains(".")) return filterHosts.contains(h);
+        }
+    }
+
+    private void loadFilterLists() {
+        new Thread(() -> {
+            try {
+                File hf = new File(getFilesDir(), "filter_hosts.txt");
+                if (hf.exists()) {
+                    try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                            new FileInputStream(hf), "UTF-8"))) {
+                        String line;
+                        while ((line = r.readLine()) != null) {
+                            if (!line.trim().isEmpty()) filterHosts.add(line.trim());
+                        }
+                    }
+                }
+                File cf = new File(getFilesDir(), "filter_cosmetic.txt");
+                if (cf.exists()) {
+                    try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                            new FileInputStream(cf), "UTF-8"))) {
+                        String line;
+                        while ((line = r.readLine()) != null) {
+                            if (!line.trim().isEmpty()) cosmeticSelectors.add(line.trim());
+                        }
+                    }
+                }
+            } catch (Exception ignored) { }
+            long last = prefs.getLong("filterUpdatedAt", 0);
+            if (prefs.getBoolean("filterAutoUpdate", true)
+                    && System.currentTimeMillis() - last > 7L * 24 * 60 * 60 * 1000) {
+                updateFilterLists(false);
+            }
+        }).start();
+    }
+
+    private void updateFilterLists(boolean manual) {
+        if (manual) Toast.makeText(this, "フィルタリストを取得中…",
+                Toast.LENGTH_SHORT).show();
+        String[] urls = {
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt",
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt",
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt",
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/resource-abuse.txt",
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-cookies.txt",
+                "https://raw.githubusercontent.com/k2jp/abp-japanese-filters/master/abpjf.txt",
+        };
+        new Thread(() -> {
+            Set<String> hosts = new HashSet<>();
+            List<String> cosmetic = new ArrayList<>();
+            int ok = 0;
+            for (String u : urls) {
+                try {
+                    String text = fetchText(u);
+                    ok++;
+                    for (String line : text.split("\n")) {
+                        line = line.trim();
+                        if (line.isEmpty() || line.startsWith("!")) continue;
+                        if (line.startsWith("||")) {
+                            String rest = line.substring(2);
+                            int end = rest.length();
+                            for (char sep : new char[]{'^', '/', '$', '*', ':'}) {
+                                int i = rest.indexOf(sep);
+                                if (i >= 0 && i < end) end = i;
+                            }
+                            String host = rest.substring(0, end).toLowerCase();
+                            if (host.contains(".") && !host.contains("*")
+                                    && host.matches("[a-z0-9.-]+")) {
+                                hosts.add(host);
+                            }
+                        } else if (line.startsWith("##")) {
+                            String sel = line.substring(2).trim();
+                            if (!sel.isEmpty() && sel.length() < 120
+                                    && !sel.contains(":has(") && !sel.contains(":style(")
+                                    && !sel.contains("{") && cosmetic.size() < 3000) {
+                                cosmetic.add(sel);
+                            }
+                        }
+                    }
+                } catch (Exception ignored) { }
+            }
+            if (ok == 0) {
+                if (manual) runOnUiThread(() -> Toast.makeText(this,
+                        "フィルタリストを取得できませんでした",
+                        Toast.LENGTH_SHORT).show());
+                return;
+            }
+            try {
+                try (FileOutputStream fos = new FileOutputStream(
+                        new File(getFilesDir(), "filter_hosts.txt"))) {
+                    for (String h : hosts) fos.write((h + "\n").getBytes("UTF-8"));
+                }
+                try (FileOutputStream fos = new FileOutputStream(
+                        new File(getFilesDir(), "filter_cosmetic.txt"))) {
+                    for (String c : cosmetic) fos.write((c + "\n").getBytes("UTF-8"));
+                }
+            } catch (Exception ignored) { }
+            filterHosts.clear();
+            filterHosts.addAll(hosts);
+            cosmeticSelectors.clear();
+            cosmeticSelectors.addAll(cosmetic);
+            prefs.edit().putLong("filterUpdatedAt", System.currentTimeMillis()).apply();
+            runOnUiThread(() -> Toast.makeText(this,
+                    "フィルタ更新完了: " + hosts.size() + "ドメイン / "
+                            + cosmetic.size() + "表示ルール",
+                    Toast.LENGTH_LONG).show());
+        }).start();
+    }
+
+    // ---------- element picker ----------
+
+    public class PickerBridge {
+        @JavascriptInterface
+        public void onElementPicked(String selector) {
+            runOnUiThread(() -> {
+                String url = currentWeb().getUrl();
+                String host = url == null ? "" : Uri.parse(url).getHost();
+                if (host != null && selector != null && !selector.isEmpty()) {
+                    String key = "hidden_" + host;
+                    String existing = prefs.getString(key, "");
+                    String updated = existing == null || existing.isEmpty()
+                            ? selector : existing + "," + selector;
+                    prefs.edit().putString(key, updated).apply();
+                    Toast.makeText(MainActivity.this,
+                            "この要素を今後ブロックします", Toast.LENGTH_SHORT).show();
+                    currentWeb().reload();
+                }
+                currentWeb().removeJavascriptInterface("AndroidPicker");
+            });
+        }
+    }
+
+    private void startElementPicker() {
+        Toast.makeText(this, "ブロックしたい要素をタップしてください",
+                Toast.LENGTH_LONG).show();
+        currentWeb().addJavascriptInterface(new PickerBridge(), "AndroidPicker");
+        String script = "(function(){"
+                + "function sel(e){if(e.id)return '#'+CSS.escape(e.id);"
+                + "var parts=[];while(e&&e.nodeType===1&&parts.length<4){"
+                + "var part=e.tagName.toLowerCase();"
+                + "if(e.className&&typeof e.className==='string'){"
+                + "var cls=e.className.trim().split(/\\s+/).filter(Boolean).slice(0,2);"
+                + "if(cls.length)part+='.'+cls.map(function(c){return CSS.escape(c)}).join('.');}"
+                + "parts.unshift(part);e=e.parentElement;}"
+                + "return parts.join(' > ');}"
+                + "document.addEventListener('click',function(ev){"
+                + "ev.preventDefault();ev.stopPropagation();"
+                + "AndroidPicker.onElementPicked(sel(ev.target));"
+                + "},{capture:true,once:true});"
+                + "})()";
+        currentWeb().evaluateJavascript(script, null);
     }
 
     private void saveTabs() {
