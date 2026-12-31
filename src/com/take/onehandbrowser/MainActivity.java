@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 13;
-    private static final String VERSION_NAME = "0.13";
+    private static final int VERSION_CODE = 14;
+    private static final String VERSION_NAME = "0.14";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -570,9 +570,13 @@ public class MainActivity extends Activity {
                         }
                     }
                     if (host != null) {
+                        String dest2 = req.getRequestHeaders()
+                                .get("Sec-Fetch-Dest");
+                        boolean isImage = "image".equals(dest2);
                         if (!exceptionHosts.contains(host)
                                 && (isFilterBlocked(host)
-                                || matchesUrlPattern(req.getUrl().toString()))) {
+                                || (!isImage && matchesUrlPattern(
+                                        req.getUrl().toString())))) {
                             blockedCount.incrementAndGet();
                             return new WebResourceResponse("text/plain", "utf-8",
                                     new ByteArrayInputStream(new byte[0]));
@@ -1657,8 +1661,9 @@ public class MainActivity extends Activity {
             chip.addView(fav, new LinearLayout.LayoutParams(dp(20), dp(20)));
             TextView label = new TextView(this);
             label.setText(title);
-            label.setTextSize(14);
-            label.setSingleLine(true);
+            label.setTextSize(13);
+            label.setSingleLine(false);
+            label.setMaxLines(3);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             label.setTextColor(i == current ? Color.WHITE
                     : Color.rgb(209, 213, 219));
@@ -1675,7 +1680,7 @@ public class MainActivity extends Activity {
             chip.setOnClickListener(v -> showTab(index));
             chip.setOnLongClickListener(v -> { closeTab(index); return true; });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    chipWidth, dp(48));
+                    chipWidth, dp(64));
             lp.setMargins(dp(3), 0, dp(3), 0);
             tabStrip.addView(chip, lp);
         }
@@ -2351,9 +2356,10 @@ public class MainActivity extends Activity {
                             if (dollar >= 0) pat = pat.substring(0, dollar);
                             pat = pat.toLowerCase();
                             if (pat.length() >= 6 && pat.length() < 120
-                                    && (pat.contains("ad") || pat.contains("track")
-                                    || pat.contains("banner") || pat.contains("analytics")
-                                    || pat.contains("sponsor") || pat.contains("popup"))) {
+                                    && pat.matches(".*(^|[/_\\-.?&])"
+                                            + "(ads?|adserver|adservice|track(er|ing)?"
+                                            + "|banner|analytics|sponsor|popup|promo)"
+                                            + "([/_\\-.?&*]|$).*")) {
                                 patterns.add(pat);
                             }
                         }
@@ -2719,10 +2725,188 @@ public class MainActivity extends Activity {
         bottomize(dialog);
     }
 
+
+    private byte[] fetchBytes(String url) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(30000);
+        conn.setInstanceFollowRedirects(true);
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) "
+                + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36");
+        int code = conn.getResponseCode();
+        if (code < 200 || code >= 300) {
+            throw new java.io.IOException("HTTP " + code);
+        }
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        try (InputStream in = conn.getInputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+                if (out.size() > 30 * 1024 * 1024) {
+                    throw new java.io.IOException("ファイルが大きすぎます");
+                }
+            }
+        }
+        return out.toByteArray();
+    }
+
+    private void installCrxFromStore(String input) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("[a-p]{32}").matcher(input);
+        if (!m.find()) {
+            Toast.makeText(this, "拡張機能IDが見つかりません",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String id = m.group();
+        Toast.makeText(this, "ストアから取得中…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                String url = "https://clients2.google.com/service/update2/crx"
+                        + "?response=redirect&prodversion=120.0"
+                        + "&acceptformat=crx2,crx3&x=id%3D" + id
+                        + "%26installsource%3Dondemand%26uc";
+                byte[] crx = fetchBytes(url);
+                int pk = -1;
+                for (int i = 0; i + 3 < crx.length; i++) {
+                    if (crx[i] == 'P' && crx[i + 1] == 'K'
+                            && crx[i + 2] == 3 && crx[i + 3] == 4) {
+                        pk = i;
+                        break;
+                    }
+                }
+                if (pk < 0) throw new java.io.IOException("CRX形式ではありません");
+                java.util.Map<String, byte[]> files = new java.util.HashMap<>();
+                try (java.util.zip.ZipInputStream zip = new java.util.zip
+                        .ZipInputStream(new java.io.ByteArrayInputStream(
+                                crx, pk, crx.length - pk))) {
+                    java.util.zip.ZipEntry entry;
+                    while ((entry = zip.getNextEntry()) != null) {
+                        if (entry.isDirectory()) continue;
+                        java.io.ByteArrayOutputStream out =
+                                new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = zip.read(buf)) != -1) out.write(buf, 0, n);
+                        files.put(entry.getName(), out.toByteArray());
+                    }
+                }
+                byte[] manifestBytes = files.get("manifest.json");
+                if (manifestBytes == null) {
+                    throw new java.io.IOException("manifest.jsonがありません");
+                }
+                JSONObject manifest = new JSONObject(
+                        new String(manifestBytes, "UTF-8"));
+                String name = manifest.optString("name", "Chrome拡張機能");
+                if (name.startsWith("__MSG_")) {
+                    String key = name.substring(6, name.length() - 2);
+                    for (String loc : new String[]{"ja", "en", "en_US"}) {
+                        byte[] mb = files.get("_locales/" + loc + "/messages.json");
+                        if (mb != null) {
+                            JSONObject msgs = new JSONObject(
+                                    new String(mb, "UTF-8"));
+                            JSONObject item = msgs.optJSONObject(key);
+                            if (item != null) {
+                                name = item.optString("message", name);
+                                break;
+                            }
+                        }
+                    }
+                }
+                JSONArray scripts = manifest.optJSONArray("content_scripts");
+                if (scripts == null || scripts.length() == 0) {
+                    throw new java.io.IOException(
+                            "コンテンツスクリプトが無い拡張機能は動作しません");
+                }
+                JSONArray matches = new JSONArray();
+                StringBuilder code = new StringBuilder();
+                boolean hasBackground = manifest.has("background")
+                        || manifest.has("service_worker");
+                for (int i = 0; i < scripts.length(); i++) {
+                    JSONObject cs = scripts.optJSONObject(i);
+                    if (cs == null) continue;
+                    JSONArray ms = cs.optJSONArray("matches");
+                    if (ms != null) {
+                        for (int j = 0; j < ms.length(); j++) {
+                            matches.put(ms.optString(j));
+                        }
+                    }
+                    JSONArray cssFiles = cs.optJSONArray("css");
+                    if (cssFiles != null) {
+                        for (int j = 0; j < cssFiles.length(); j++) {
+                            byte[] css = files.get(cssFiles.optString(j));
+                            if (css != null) {
+                                code.append("try{var st=document.createElement"
+                                        + "('style');st.textContent=")
+                                        .append(JSONObject.quote(
+                                                new String(css, "UTF-8")))
+                                        .append(";document.head.appendChild(st);"
+                                                + "}catch(e){}\n");
+                            }
+                        }
+                    }
+                    JSONArray jsFiles = cs.optJSONArray("js");
+                    if (jsFiles != null) {
+                        for (int j = 0; j < jsFiles.length(); j++) {
+                            byte[] js = files.get(jsFiles.optString(j));
+                            if (js != null) {
+                                code.append("try{\n")
+                                        .append(new String(js, "UTF-8"))
+                                        .append("\n}catch(e){}\n");
+                            }
+                        }
+                    }
+                }
+                JSONObject ext = new JSONObject();
+                ext.put("name", name);
+                ext.put("match", matches);
+                ext.put("runAt", "document-end");
+                ext.put("code", code.toString());
+                ext.put("enabled", true);
+                ext.put("source", "chrome-web-store:" + id);
+                String finalName = name;
+                runOnUiThread(() -> {
+                    AlertDialog dialog = new AlertDialog.Builder(this)
+                            .setTitle("拡張機能をインストール")
+                            .setMessage(finalName
+                                    + (hasBackground
+                                            ? "\n\n※背景処理を使う拡張機能のため、"
+                                                    + "一部機能は動作しません"
+                                            : ""))
+                            .setPositiveButton("インストール", (d, w) -> {
+                                JSONArray arr = loadExtensions();
+                                JSONArray next = new JSONArray();
+                                for (int i = 0; i < arr.length(); i++) {
+                                    JSONObject e = arr.optJSONObject(i);
+                                    if (e != null && !finalName.equals(
+                                            e.optString("name"))) {
+                                        next.put(e);
+                                    }
+                                }
+                                next.put(ext);
+                                saveExtensions(next);
+                                Toast.makeText(this, "インストールしました: "
+                                        + finalName, Toast.LENGTH_SHORT).show();
+                                currentWeb().reload();
+                            })
+                            .setNegativeButton("キャンセル", null)
+                            .show();
+                    bottomize(dialog);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "取得できませんでした: " + e.getMessage(),
+                        Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
     private void showExtensions() {
         JSONArray arr = loadExtensions();
         List<String> items = new ArrayList<>();
         items.add("＋ URLからインストール");
+        items.add("Chromeウェブストアからインストール");
         items.add("おすすめ拡張機能");
         for (int i = 0; i < arr.length(); i++) {
             JSONObject e = arr.optJSONObject(i);
@@ -2749,9 +2933,26 @@ public class MainActivity extends Activity {
                                 .show();
                         bottomize(inputDialog);
                     } else if (which == 1) {
+                        EditText input = new EditText(this);
+                        input.setHint("ストアのURL または 拡張機能ID");
+                        AlertDialog inputDialog = new AlertDialog.Builder(this)
+                                .setTitle("Chromeウェブストアからインストール")
+                                .setMessage("拡張機能ページのURLを貼ってください。"
+                                        + "コンテンツスクリプト型の拡張機能に対応します"
+                                        + "（背景処理やchrome.* APIを使うものは"
+                                        + "一部動作しません）")
+                                .setView(input)
+                                .setPositiveButton("取得", (dd, w) -> {
+                                    String u = input.getText().toString().trim();
+                                    if (!u.isEmpty()) installCrxFromStore(u);
+                                })
+                                .setNegativeButton("キャンセル", null)
+                                .show();
+                        bottomize(inputDialog);
+                    } else if (which == 2) {
                         showExtensionGallery();
                     } else {
-                        int idx = which - 2;
+                        int idx = which - 3;
                         JSONObject e = arr.optJSONObject(idx);
                         if (e == null) return;
                         AlertDialog action = new AlertDialog.Builder(this)
