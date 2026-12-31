@@ -53,6 +53,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridView;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
@@ -90,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 8;
-    private static final String VERSION_NAME = "0.8";
+    private static final int VERSION_CODE = 9;
+    private static final String VERSION_NAME = "0.9";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -123,6 +124,10 @@ public class MainActivity extends Activity {
     private String fullUrl = "";
     private final Set<String> filterHosts = new HashSet<>();
     private final List<String> cosmeticSelectors = new ArrayList<>();
+    private final List<String> urlPatterns = new ArrayList<>();
+    private final Set<String> exceptionHosts = new HashSet<>();
+    private final java.util.Map<String, List<String>> hostCosmetic =
+            new java.util.HashMap<>();
     private final Map<WebView, Bitmap> favicons = new IdentityHashMap<>();
     private LinearLayout findBar;
     private EditText findInput;
@@ -336,6 +341,7 @@ public class MainActivity extends Activity {
         tabBtn.setOnLongClickListener(v -> { newTab(HOME, true); return true; });
         tabBtn.setOnTouchListener(new SwipeTabs());
         homeBtn.setOnClickListener(v -> loadHome(currentWeb()));
+        homeBtn.setOnLongClickListener(v -> { showHomeCustomize(); return true; });
         shieldBtn.setOnClickListener(v -> showShields());
         menuBtn.setOnClickListener(v -> showMenu());
         menuBtn.setOnLongClickListener(v -> { addBookmark(); return true; });
@@ -504,7 +510,9 @@ public class MainActivity extends Activity {
                         }
                     }
                     if (host != null) {
-                        if (isFilterBlocked(host)) {
+                        if (!exceptionHosts.contains(host)
+                                && (isFilterBlocked(host)
+                                || matchesUrlPattern(req.getUrl().toString()))) {
                             blockedCount.incrementAndGet();
                             return new WebResourceResponse("text/plain", "utf-8",
                                     new ByteArrayInputStream(new byte[0]));
@@ -555,6 +563,20 @@ public class MainActivity extends Activity {
                                     .append(";document.head.appendChild(st2);}catch(e){}");
                         }
                         String host = Uri.parse(url).getHost();
+                        List<String> hostSel = host == null ? null
+                                : hostCosmetic.get(host);
+                        if (hostSel != null && !hostSel.isEmpty()) {
+                            StringBuilder hcss = new StringBuilder();
+                            for (int i = 0; i < hostSel.size(); i++) {
+                                if (i > 0) hcss.append(',');
+                                hcss.append(hostSel.get(i));
+                            }
+                            js.append("try{var st4=document.createElement('style');"
+                                    + "st4.textContent=")
+                                    .append(JSONObject.quote(hcss.toString()
+                                            + "{display:none!important}"))
+                                    .append(";document.head.appendChild(st4);}catch(e){}");
+                        }
                         String hidden = prefs.getString("hidden_" + host, "");
                         if (hidden != null && !hidden.isEmpty()) {
                             js.append("try{var st3=document.createElement('style');"
@@ -565,12 +587,33 @@ public class MainActivity extends Activity {
                         }
                     }
                     if (prefs.getBoolean("forceDark", false)) {
+                        String darkCss;
+                        if ("invert".equals(prefs.getString("darkModeStyle", "smart"))) {
+                            darkCss = "html{filter:invert(1) hue-rotate(180deg)"
+                                    + " !important;background:#111!important}"
+                                    + "img,video,canvas,picture{filter:invert(1)"
+                                    + " hue-rotate(180deg)!important}";
+                        } else {
+                            darkCss = "html{color-scheme:dark!important}"
+                                    + "html,body{background-color:#121212!important;"
+                                    + "color:#e5e7eb!important}"
+                                    + "div,section,article,main,header,footer,nav,aside,"
+                                    + "li,ul,ol,table,tr,td,th,form,fieldset,figure,"
+                                    + "blockquote,pre,code,p,span,h1,h2,h3,h4,h5,h6,"
+                                    + "label,strong,em,small{"
+                                    + "background-color:transparent!important;"
+                                    + "color:inherit!important;border-color:#374151!important}"
+                                    + "a{color:#8ab4f8!important}"
+                                    + "input,textarea,select,button{"
+                                    + "background-color:#1f2937!important;"
+                                    + "color:#e5e7eb!important;"
+                                    + "border-color:#4b5563!important}"
+                                    + "img,video{opacity:.92}";
+                        }
                         js.append("try{var dk=document.createElement('style');"
-                                + "dk.textContent='html{filter:invert(1) hue-rotate(180deg)"
-                                + " !important;background:#111!important}"
-                                + "img,video,canvas,picture{filter:invert(1)"
-                                + " hue-rotate(180deg)!important}';"
-                                + "document.head.appendChild(dk);}catch(e){}");
+                                + "dk.textContent=")
+                                .append(JSONObject.quote(darkCss))
+                                .append(";document.head.appendChild(dk);}catch(e){}");
                     }
                     view.evaluateJavascript(js.toString(), null);
                     if (prefs.getBoolean("allowCustomJs", false)
@@ -815,15 +858,49 @@ public class MainActivity extends Activity {
         currentWeb().loadUrl(url);
     }
 
+    private List<String[]> homeShortcuts() {
+        String saved = prefs.getString("homeShortcuts", "");
+        if (saved != null && !saved.isEmpty()) {
+            List<String[]> list = new ArrayList<>();
+            try {
+                JSONArray arr = new JSONArray(saved);
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o != null) {
+                        list.add(new String[]{o.optString("name"),
+                                o.optString("url")});
+                    }
+                }
+                if (!list.isEmpty()) return list;
+            } catch (Exception ignored) { }
+        }
+        return shortcuts;
+    }
+
+    private void saveHomeShortcuts(List<String[]> list) {
+        JSONArray arr = new JSONArray();
+        for (String[] sc : list) {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("name", sc[0]);
+                o.put("url", sc[1]);
+            } catch (Exception ignored) { }
+            arr.put(o);
+        }
+        prefs.edit().putString("homeShortcuts", arr.toString()).apply();
+    }
+
     private void loadHome(WebView web) {
         StringBuilder links = new StringBuilder();
-        for (String[] sc : shortcuts) {
+        for (String[] sc : homeShortcuts()) {
             links.append("<a href='").append(sc[1].replace("'", "%27")).append("'>")
                     .append(sc[0].replace("<", "&lt;")).append("</a>");
         }
         String html = "<!doctype html><html lang='ja'><head><meta name='viewport' "
                 + "content='width=device-width,initial-scale=1'><style>"
-                + "body{margin:0;background:#111827;color:#fff;font-family:sans-serif;padding:48px 22px}"
+                + "body{margin:0;background:"
+                + prefs.getString("homeBg", "#111827")
+                + ";color:#fff;font-family:sans-serif;padding:48px 22px}"
                 + "h1{font-size:28px;margin:0 0 6px}p{color:#9ca3af;margin:0 0 28px}"
                 + "form{display:flex;gap:8px}input{flex:1;min-width:0;padding:16px;border:0;border-radius:28px;font-size:17px}"
                 + "button{padding:0 20px;border:0;border-radius:28px;background:#38bdf8;font-size:16px}"
@@ -833,14 +910,23 @@ public class MainActivity extends Activity {
                 + ".stat{flex:1;background:#1f2937;border-radius:18px;padding:16px;text-align:center}"
                 + ".stat b{display:block;font-size:26px;color:#fb923c}"
                 + ".stat span{color:#9ca3af;font-size:13px}"
-                + "</style></head><body><h1>🦁 片手ブラウザ</h1>"
-                + "<p>操作は全部、下にあります。</p>"
-                + "<div class='stats'><div class='stat'><b>" + blockedCount.get()
-                + "</b><span>ブロックした追跡・広告</span></div>"
-                + "<div class='stat'><b>" + filterHosts.size()
-                + "</b><span>フィルタドメイン</span></div></div>"
-                + "<form action='https://duckduckgo.com/'><input name='q' placeholder='検索' autofocus>"
-                + "<button>検索</button></form><div class='grid'>"
+                + "</style></head><body><h1>"
+                + prefs.getString("homeTitle", "片手ブラウザ")
+                        .replace("<", "&lt;")
+                + "</h1><p>操作は全部、下にあります。</p>"
+                + (prefs.getBoolean("homeStats", true)
+                        ? "<div class='stats'><div class='stat'><b>"
+                                + blockedCount.get()
+                                + "</b><span>ブロックした追跡・広告</span></div>"
+                                + "<div class='stat'><b>" + filterHosts.size()
+                                + "</b><span>フィルタドメイン</span></div></div>"
+                        : "")
+                + (prefs.getBoolean("homeSearch", true)
+                        ? "<form action='https://duckduckgo.com/'>"
+                                + "<input name='q' placeholder='検索'>"
+                                + "<button>検索</button></form>"
+                        : "")
+                + "<div class='grid'>"
                 + links.toString()
                 + "</div></body></html>";
         web.loadDataWithBaseURL(HOME, html, "text/html", "UTF-8", HOME);
@@ -1473,37 +1559,60 @@ public class MainActivity extends Activity {
         if (!show) return;
         tabStrip.removeAllViews();
         Button plus = new Button(this);
-        plus.setText("＋");
+        plus.setText("");
+        plus.setCompoundDrawables(iconDrawable("plus-lg", Color.WHITE, 22),
+                null, null, null);
         plus.setTextSize(20);
         plus.setOnClickListener(v -> newTab(HOME, true));
         if (leftHanded) {
             tabStrip.addView(plus, new LinearLayout.LayoutParams(dp(56), dp(48)));
         }
+        int chipWidth = dp(180);
         for (int i = 0; i < tabs.size(); i++) {
             final int index = i;
             String title = tabs.get(i).getTitle();
-            if (title == null || title.isEmpty()) title = "新しいタブ";
-            if (title.length() > 18) title = title.substring(0, 18) + "…";
-            Button chip = new Button(this);
-            chip.setText((i == current ? "● " : "") + title);
-            chip.setTextSize(14);
-            chip.setAllCaps(false);
-            chip.setTextColor(i == current ? Color.WHITE : Color.rgb(209, 213, 219));
+            if (title == null || title.isEmpty()) {
+                String u = tabs.get(i).getUrl();
+                title = u == null || HOME.equals(u) ? "新しいタブ" : u;
+            }
+            LinearLayout chip = new LinearLayout(this);
+            chip.setOrientation(LinearLayout.HORIZONTAL);
+            chip.setGravity(Gravity.CENTER_VERTICAL);
+            chip.setPadding(dp(10), dp(6), dp(4), dp(6));
             GradientDrawable bg = new GradientDrawable();
             bg.setColor(i == current ? Color.rgb(37, 99, 235) : Color.rgb(31, 41, 55));
             bg.setCornerRadius(dp(14));
             chip.setBackground(bg);
+            ImageView fav = new ImageView(this);
             Bitmap icon = favicons.get(tabs.get(i));
             if (icon != null) {
-                Bitmap scaled = Bitmap.createScaledBitmap(icon, dp(20), dp(20), true);
-                chip.setCompoundDrawablesWithIntrinsicBounds(
-                        new BitmapDrawable(getResources(), scaled), null, null, null);
-                chip.setCompoundDrawablePadding(dp(6));
+                fav.setImageBitmap(icon);
+            } else {
+                fav.setImageDrawable(iconDrawable("globe",
+                        Color.rgb(209, 213, 219), 18));
             }
+            chip.addView(fav, new LinearLayout.LayoutParams(dp(20), dp(20)));
+            TextView label = new TextView(this);
+            label.setText(title);
+            label.setTextSize(14);
+            label.setSingleLine(true);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            label.setTextColor(i == current ? Color.WHITE
+                    : Color.rgb(209, 213, 219));
+            label.setPadding(dp(8), 0, dp(4), 0);
+            chip.addView(label, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView close = new TextView(this);
+            close.setText("✕");
+            close.setTextSize(15);
+            close.setTextColor(Color.rgb(209, 213, 219));
+            close.setPadding(dp(8), dp(6), dp(8), dp(6));
+            close.setOnClickListener(v -> closeTab(index));
+            chip.addView(close);
             chip.setOnClickListener(v -> showTab(index));
             chip.setOnLongClickListener(v -> { closeTab(index); return true; });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
+                    chipWidth, dp(48));
             lp.setMargins(dp(3), 0, dp(3), 0);
             tabStrip.addView(chip, lp);
         }
@@ -1635,10 +1744,54 @@ public class MainActivity extends Activity {
                     Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                     i.addCategory(Intent.CATEGORY_OPENABLE);
                     i.setType("*/*");
-                    startActivityForResult(i, REQ_IMPORT);
+                    i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                            "text/html", "application/json", "text/plain", "*/*"});
+                    try {
+                        startActivityForResult(i, REQ_IMPORT);
+                    } catch (Exception e) {
+                        Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+                        fallback.setType("*/*");
+                        fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                        startActivityForResult(
+                                Intent.createChooser(fallback, "ブックマークファイル"),
+                                REQ_IMPORT);
+                    }
+                })
+                .setNeutralButton("URLから取得", (d, w) -> {
+                    EditText input = new EditText(this);
+                    input.setHint("https://…/bookmarks.html");
+                    AlertDialog inputDialog = new AlertDialog.Builder(this)
+                            .setTitle("URLからインポート")
+                            .setMessage("NASやクラウドに置いたブックマークファイルのURL")
+                            .setView(input)
+                            .setPositiveButton("取得", (dd, ww) -> {
+                                String u = input.getText().toString().trim();
+                                if (!u.isEmpty()) importBookmarksFromUrl(u);
+                            })
+                            .setNegativeButton("キャンセル", null)
+                            .show();
+                    bottomize(inputDialog);
                 })
                 .show();
         bottomize(dialog);
+    }
+
+    private void importBookmarksFromUrl(String url) {
+        Toast.makeText(this, "取得中…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                String text = fetchText(url);
+                File tmp = new File(getCacheDir(), "import_bookmarks.tmp");
+                try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                    fos.write(text.getBytes("UTF-8"));
+                }
+                runOnUiThread(() -> importBookmarks(Uri.fromFile(tmp)));
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "取得できませんでした: " + e.getMessage(),
+                        Toast.LENGTH_LONG).show());
+            }
+        }).start();
     }
 
     private void exportBookmarks() {
@@ -1819,6 +1972,9 @@ public class MainActivity extends Activity {
                         ? "下部タブバー: ON" : "下部タブバー: OFF",
                 leftHanded ? "配置: 左手用" : "配置: 右手用",
                 "文字サイズ",
+                "ホーム画面カスタマイズ",
+                "smart".equals(prefs.getString("darkModeStyle", "smart"))
+                        ? "ダーク方式: スマートCSS" : "ダーク方式: 反転",
         };
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("UI設定")
@@ -1858,6 +2014,17 @@ public class MainActivity extends Activity {
                             showUiSettings();
                             break;
                         case 5: chooseTextZoom(); break;
+                        case 6: showHomeCustomize(); break;
+                        case 7: {
+                            String cur = prefs.getString("darkModeStyle", "smart");
+                            prefs.edit().putString("darkModeStyle",
+                                    "smart".equals(cur) ? "invert" : "smart").apply();
+                            if (prefs.getBoolean("forceDark", false)) {
+                                currentWeb().reload();
+                            }
+                            showUiSettings();
+                            break;
+                        }
                     }
                 })
                 .setNegativeButton("閉じる", null)
@@ -1939,6 +2106,35 @@ public class MainActivity extends Activity {
 
     // ---------- filter lists (Brave/uBlock style) ----------
 
+    private void readLinesInto(File f, List<String> out) throws Exception {
+        if (!f.exists()) return;
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                new FileInputStream(f), "UTF-8"))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (!line.trim().isEmpty()) out.add(line.trim());
+            }
+        }
+    }
+
+    private boolean matchesUrlPattern(String url) {
+        if (urlPatterns.isEmpty() || url == null) return false;
+        String lower = url.toLowerCase();
+        for (String pat : urlPatterns) {
+            String[] parts = pat.split("\\*");
+            boolean ok = true;
+            int pos = 0;
+            for (String part : parts) {
+                if (part.isEmpty()) continue;
+                int i = lower.indexOf(part, pos);
+                if (i < 0) { ok = false; break; }
+                pos = i + part.length();
+            }
+            if (ok) return true;
+        }
+        return false;
+    }
+
     private boolean isFilterBlocked(String host) {
         String h = host;
         while (true) {
@@ -1973,6 +2169,27 @@ public class MainActivity extends Activity {
                         }
                     }
                 }
+                readLinesInto(new File(getFilesDir(), "filter_patterns.txt"),
+                        urlPatterns);
+                List<String> exc = new ArrayList<>();
+                readLinesInto(new File(getFilesDir(), "filter_exceptions.txt"), exc);
+                exceptionHosts.addAll(exc);
+                File hcf = new File(getFilesDir(), "filter_host_cosmetic.txt");
+                if (hcf.exists()) {
+                    try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                            new FileInputStream(hcf), "UTF-8"))) {
+                        String line;
+                        while ((line = r.readLine()) != null) {
+                            int tab = line.indexOf('\t');
+                            if (tab > 0) {
+                                hostCosmetic.computeIfAbsent(
+                                        line.substring(0, tab),
+                                        k -> new ArrayList<>())
+                                        .add(line.substring(tab + 1));
+                            }
+                        }
+                    }
+                }
             } catch (Exception ignored) { }
             long last = prefs.getLong("filterUpdatedAt", 0);
             if (prefs.getBoolean("filterAutoUpdate", true)
@@ -1992,10 +2209,16 @@ public class MainActivity extends Activity {
                 "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/resource-abuse.txt",
                 "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-cookies.txt",
                 "https://raw.githubusercontent.com/k2jp/abp-japanese-filters/master/abpjf.txt",
+                "https://easylist.to/easylist/easylist.txt",
+                "https://easylist.to/easylist/easyprivacy.txt",
         };
         new Thread(() -> {
             Set<String> hosts = new HashSet<>();
             List<String> cosmetic = new ArrayList<>();
+            List<String> patterns = new ArrayList<>();
+            Set<String> exceptions = new HashSet<>();
+            java.util.Map<String, List<String>> hostCos =
+                    new java.util.HashMap<>();
             int ok = 0;
             for (String u : urls) {
                 try {
@@ -2004,7 +2227,18 @@ public class MainActivity extends Activity {
                     for (String line : text.split("\n")) {
                         line = line.trim();
                         if (line.isEmpty() || line.startsWith("!")) continue;
-                        if (line.startsWith("||")) {
+                        if (line.startsWith("@@||")) {
+                            String rest = line.substring(4);
+                            int end = rest.length();
+                            for (char sep : new char[]{'^', '/', '$', '*', ':'}) {
+                                int i = rest.indexOf(sep);
+                                if (i >= 0 && i < end) end = i;
+                            }
+                            String host = rest.substring(0, end).toLowerCase();
+                            if (host.contains(".") && host.matches("[a-z0-9.-]+")) {
+                                exceptions.add(host);
+                            }
+                        } else if (line.startsWith("||")) {
                             String rest = line.substring(2);
                             int end = rest.length();
                             for (char sep : new char[]{'^', '/', '$', '*', ':'}) {
@@ -2020,8 +2254,35 @@ public class MainActivity extends Activity {
                             String sel = line.substring(2).trim();
                             if (!sel.isEmpty() && sel.length() < 120
                                     && !sel.contains(":has(") && !sel.contains(":style(")
-                                    && !sel.contains("{") && cosmetic.size() < 3000) {
+                                    && !sel.contains("{") && cosmetic.size() < 4000) {
                                 cosmetic.add(sel);
+                            }
+                        } else if (line.contains("##") && !line.contains("#@#")) {
+                            int idx = line.indexOf("##");
+                            String domains = line.substring(0, idx);
+                            String sel = line.substring(idx + 2).trim();
+                            if (!sel.isEmpty() && sel.length() < 120
+                                    && !sel.contains(":has(") && !sel.contains("{")) {
+                                for (String d : domains.split(",")) {
+                                    d = d.trim().toLowerCase();
+                                    if (d.contains(".") && !d.startsWith("~")) {
+                                        hostCos.computeIfAbsent(d,
+                                                k -> new ArrayList<>()).add(sel);
+                                    }
+                                }
+                            }
+                        } else if ((line.startsWith("/") || line.contains("*"))
+                                && !line.startsWith("@@")
+                                && patterns.size() < 6000) {
+                            String pat = line;
+                            int dollar = pat.indexOf('$');
+                            if (dollar >= 0) pat = pat.substring(0, dollar);
+                            pat = pat.toLowerCase();
+                            if (pat.length() >= 6 && pat.length() < 120
+                                    && (pat.contains("ad") || pat.contains("track")
+                                    || pat.contains("banner") || pat.contains("analytics")
+                                    || pat.contains("sponsor") || pat.contains("popup"))) {
+                                patterns.add(pat);
                             }
                         }
                     }
@@ -2042,15 +2303,40 @@ public class MainActivity extends Activity {
                         new File(getFilesDir(), "filter_cosmetic.txt"))) {
                     for (String c : cosmetic) fos.write((c + "\n").getBytes("UTF-8"));
                 }
+                try (FileOutputStream fos = new FileOutputStream(
+                        new File(getFilesDir(), "filter_patterns.txt"))) {
+                    for (String c : patterns) fos.write((c + "\n").getBytes("UTF-8"));
+                }
+                try (FileOutputStream fos = new FileOutputStream(
+                        new File(getFilesDir(), "filter_exceptions.txt"))) {
+                    for (String c : exceptions) fos.write((c + "\n").getBytes("UTF-8"));
+                }
+                try (FileOutputStream fos = new FileOutputStream(
+                        new File(getFilesDir(), "filter_host_cosmetic.txt"))) {
+                    for (java.util.Map.Entry<String, List<String>> e
+                            : hostCos.entrySet()) {
+                        for (String sel : e.getValue()) {
+                            fos.write((e.getKey() + "\t" + sel + "\n")
+                                    .getBytes("UTF-8"));
+                        }
+                    }
+                }
             } catch (Exception ignored) { }
             filterHosts.clear();
             filterHosts.addAll(hosts);
             cosmeticSelectors.clear();
             cosmeticSelectors.addAll(cosmetic);
+            urlPatterns.clear();
+            urlPatterns.addAll(patterns);
+            exceptionHosts.clear();
+            exceptionHosts.addAll(exceptions);
+            hostCosmetic.clear();
+            hostCosmetic.putAll(hostCos);
             prefs.edit().putLong("filterUpdatedAt", System.currentTimeMillis()).apply();
             runOnUiThread(() -> Toast.makeText(this,
                     "フィルタ更新完了: " + hosts.size() + "ドメイン / "
-                            + cosmetic.size() + "表示ルール",
+                            + cosmetic.size() + "表示ルール / "
+                            + patterns.size() + "URLパターン",
                     Toast.LENGTH_LONG).show());
         }).start();
     }
@@ -2358,6 +2644,131 @@ public class MainActivity extends Activity {
                         "取得できませんでした", Toast.LENGTH_SHORT).show());
             }
         }).start();
+    }
+
+
+    private void showHomeCustomize() {
+        String[] items = {
+                "ショートカットを追加",
+                "ショートカットを削除",
+                prefs.getBoolean("homeStats", true)
+                        ? "統計カード: ON" : "統計カード: OFF",
+                prefs.getBoolean("homeSearch", true)
+                        ? "検索バー: ON" : "検索バー: OFF",
+                "背景色を変更",
+                "タイトルを変更",
+                "初期状態に戻す",
+        };
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("ホーム画面カスタマイズ")
+                .setItems(items, (d, which) -> {
+                    switch (which) {
+                        case 0: {
+                            LinearLayout form = new LinearLayout(this);
+                            form.setOrientation(LinearLayout.VERTICAL);
+                            EditText name = new EditText(this);
+                            name.setHint("名前（例: YouTube）");
+                            EditText url = new EditText(this);
+                            url.setHint("URL（例: https://youtube.com）");
+                            form.addView(name);
+                            form.addView(url);
+                            AlertDialog add = new AlertDialog.Builder(this)
+                                    .setTitle("ショートカットを追加")
+                                    .setView(form)
+                                    .setPositiveButton("追加", (dd, w) -> {
+                                        String n = name.getText().toString().trim();
+                                        String u = url.getText().toString().trim();
+                                        if (n.isEmpty() || u.isEmpty()) return;
+                                        if (!u.startsWith("http")) u = "https://" + u;
+                                        List<String[]> list =
+                                                new ArrayList<>(homeShortcuts());
+                                        list.add(new String[]{n, u});
+                                        saveHomeShortcuts(list);
+                                        loadHome(currentWeb());
+                                    })
+                                    .setNegativeButton("キャンセル", null)
+                                    .show();
+                            bottomize(add);
+                            break;
+                        }
+                        case 1: {
+                            List<String[]> list = homeShortcuts();
+                            String[] names = new String[list.size()];
+                            for (int i = 0; i < list.size(); i++) {
+                                names[i] = list.get(i)[0] + "\n" + list.get(i)[1];
+                            }
+                            AlertDialog del = new AlertDialog.Builder(this)
+                                    .setTitle("削除するショートカット")
+                                    .setItems(names, (dd, w) -> {
+                                        List<String[]> next =
+                                                new ArrayList<>(list);
+                                        next.remove(w);
+                                        saveHomeShortcuts(next);
+                                        loadHome(currentWeb());
+                                    })
+                                    .setNegativeButton("キャンセル", null)
+                                    .show();
+                            bottomize(del);
+                            break;
+                        }
+                        case 2:
+                            prefs.edit().putBoolean("homeStats",
+                                    !prefs.getBoolean("homeStats", true)).apply();
+                            loadHome(currentWeb());
+                            showHomeCustomize();
+                            break;
+                        case 3:
+                            prefs.edit().putBoolean("homeSearch",
+                                    !prefs.getBoolean("homeSearch", true)).apply();
+                            loadHome(currentWeb());
+                            showHomeCustomize();
+                            break;
+                        case 4: {
+                            String[] colors = {"#111827", "#0f172a", "#1c1917",
+                                    "#052e16", "#2e1065", "#500724"};
+                            String[] names = {"ダークグレー", "ネイビー", "ブラウン",
+                                    "グリーン", "パープル", "ワイン"};
+                            AlertDialog pick = new AlertDialog.Builder(this)
+                                    .setTitle("背景色")
+                                    .setItems(names, (dd, w) -> {
+                                        prefs.edit().putString("homeBg",
+                                                colors[w]).apply();
+                                        loadHome(currentWeb());
+                                    })
+                                    .show();
+                            bottomize(pick);
+                            break;
+                        }
+                        case 5: {
+                            EditText input = new EditText(this);
+                            input.setText(prefs.getString("homeTitle",
+                                    "片手ブラウザ"));
+                            AlertDialog edit = new AlertDialog.Builder(this)
+                                    .setTitle("タイトル")
+                                    .setView(input)
+                                    .setPositiveButton("保存", (dd, w) -> {
+                                        prefs.edit().putString("homeTitle",
+                                                input.getText().toString()
+                                                        .trim()).apply();
+                                        loadHome(currentWeb());
+                                    })
+                                    .setNegativeButton("キャンセル", null)
+                                    .show();
+                            bottomize(edit);
+                            break;
+                        }
+                        case 6:
+                            prefs.edit().remove("homeShortcuts")
+                                    .remove("homeBg").remove("homeTitle")
+                                    .remove("homeStats").remove("homeSearch")
+                                    .apply();
+                            loadHome(currentWeb());
+                            break;
+                    }
+                })
+                .setNegativeButton("閉じる", null)
+                .show();
+        bottomize(dialog);
     }
 
     private void saveTabs() {
