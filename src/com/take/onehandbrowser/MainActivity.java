@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 14;
-    private static final String VERSION_NAME = "0.14";
+    private static final int VERSION_CODE = 15;
+    private static final String VERSION_NAME = "0.15";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -186,6 +186,7 @@ public class MainActivity extends Activity {
     private final java.util.Map<String, List<String>> hostCosmetic =
             new java.util.HashMap<>();
     private final Map<WebView, Bitmap> favicons = new IdentityHashMap<>();
+    private final List<WebView> tabBackStack = new ArrayList<>();
     private LinearLayout findBar;
     private EditText findInput;
     private String searchTemplate = "https://duckduckgo.com/?q=%s";
@@ -835,7 +836,12 @@ public class MainActivity extends Activity {
         webContainer.addView(web, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         if (url == null || HOME.equals(url)) loadHome(web); else web.loadUrl(url);
-        if (show) showTab(tabs.size() - 1);
+        if (show) {
+            if (tabs.size() > 1 && current >= 0 && current < tabs.size() - 1) {
+                tabBackStack.add(tabs.get(current));
+            }
+            showTab(tabs.size() - 1);
+        }
         updateChrome();
         saveTabs();
         return web;
@@ -3216,8 +3222,23 @@ public class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (customView != null) { exitFullscreen(); return; }
-        if (!tabs.isEmpty() && currentWeb().canGoBack()) currentWeb().goBack();
-        else super.onBackPressed();
+        if (!tabs.isEmpty() && currentWeb().canGoBack()) {
+            currentWeb().goBack();
+            return;
+        }
+        // 新しく開いたタブで戻る → そのタブを閉じて前のタブへ
+        while (!tabBackStack.isEmpty()) {
+            WebView prev = tabBackStack.remove(tabBackStack.size() - 1);
+            int prevIndex = tabs.indexOf(prev);
+            if (prevIndex >= 0 && prevIndex != current && tabs.size() > 1) {
+                int closing = current;
+                current = prevIndex;
+                closeTab(closing);
+                showTab(tabs.indexOf(prev));
+                return;
+            }
+        }
+        super.onBackPressed();
     }
 
     @Override protected void onPause() {

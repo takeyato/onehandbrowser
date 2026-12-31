@@ -1,1 +1,1 @@
-{"versionCode": 14, "versionName": "0.14", "apkUrl": "https://github.com/takeyato/onehandbrowser/releases/download/v0.14/OneHandBrowser_v0.14.apk", "notes": "・Chromeウェブストア拡張機能（コンテンツスクリプト型）対応\n・タブ表示3行まで均等、画像が消える問題を修正"}
+{"versionCode": 15, "versionName": "0.15", "apkUrl": "https://github.com/takeyato/onehandbrowser/releases/download/v0.15/OneHandBrowser_v0.15.apk", "notes": "・新しいタブで戻る操作をするとタブを閉じて前のタブに戻る"}
