@@ -1,0 +1,22 @@
+[
+ {
+  "name": "動画速度コントローラー",
+  "desc": "動画に1x/1.5x/2x/0.5xボタンを追加",
+  "url": "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/extensions/video-speed.user.js"
+ },
+ {
+  "name": "YouTube広告スキップ補助",
+  "desc": "スキップボタンを自動クリック、広告をミュート高速化",
+  "url": "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/extensions/youtube-skip.user.js"
+ },
+ {
+  "name": "ページ翻訳ボタン",
+  "desc": "Google翻訳でページ全体を日本語化（外部送信あり）",
+  "url": "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/extensions/translate.user.js"
+ },
+ {
+  "name": "自動スクロール",
+  "desc": "漫画・記事向けにゆっくり自動スクロール",
+  "url": "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/extensions/auto-scroll.user.js"
+ }
+]
