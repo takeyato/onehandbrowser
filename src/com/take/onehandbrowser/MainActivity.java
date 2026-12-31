@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 11;
-    private static final String VERSION_NAME = "0.11";
+    private static final int VERSION_CODE = 12;
+    private static final String VERSION_NAME = "0.12";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -2492,6 +2492,11 @@ public class MainActivity extends Activity {
         String script = "(function(){"
                 + "if(window.__ohbPicker)return;window.__ohbPicker=true;"
                 + "var target=null;"
+                + "var shield=document.createElement('div');"
+                + "shield.style.cssText='position:fixed;inset:0;"
+                + "z-index:2147483645;background:rgba(0,0,0,0.01);"
+                + "touch-action:none';"
+                + "document.body.appendChild(shield);"
                 + "var hl=document.createElement('div');"
                 + "hl.style.cssText='position:fixed;z-index:2147483646;pointer-events:none;"
                 + "border:3px solid #f97316;background:rgba(249,115,22,.25);display:none';"
@@ -2523,14 +2528,17 @@ public class MainActivity extends Activity {
                 + "return CSS.escape(c)}).join('.');}"
                 + "parts.unshift(part);e=e.parentElement;}"
                 + "return parts.join(' > ');}"
-                + "function cleanup(){hl.remove();bar.remove();"
-                + "document.removeEventListener('click',onClick,true);"
+                + "function cleanup(){hl.remove();bar.remove();shield.remove();"
                 + "window.__ohbPicker=false;}"
-                + "function onClick(ev){"
-                + "if(bar.contains(ev.target))return;"
+                + "shield.addEventListener('touchstart',function(ev){"
+                + "ev.preventDefault();ev.stopPropagation();},{passive:false});"
+                + "shield.addEventListener('click',function(ev){"
                 + "ev.preventDefault();ev.stopPropagation();"
-                + "highlight(ev.target);}"
-                + "document.addEventListener('click',onClick,true);"
+                + "shield.style.display='none';"
+                + "var el=document.elementFromPoint(ev.clientX,ev.clientY);"
+                + "shield.style.display='block';"
+                + "if(el&&el!==document.body&&el!==document.documentElement)"
+                + "highlight(el);},true);"
                 + "document.getElementById('__ohbBlock').onclick=function(){"
                 + "if(!target)return;var s=sel(target);cleanup();"
                 + "AndroidPicker.onElementPicked(s);};"
