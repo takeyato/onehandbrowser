@@ -55,6 +55,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -88,8 +89,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 5;
-    private static final String VERSION_NAME = "0.5";
+    private static final int VERSION_CODE = 6;
+    private static final String VERSION_NAME = "0.6";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -100,6 +101,8 @@ public class MainActivity extends Activity {
     private LinearLayout bottomBar;
     private AutoCompleteTextView address;
     private Button backBtn, forwardBtn, reloadBtn, tabBtn, menuBtn;
+    private Button homeBtn, shieldBtn;
+    private LinearLayout addressRow, toolbarRow;
     private ProgressBar progress;
     private SharedPreferences prefs;
     private ValueCallback<Uri[]> fileCallback;
@@ -251,16 +254,23 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         bottomBar = new LinearLayout(this);
-        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
-        bottomBar.setGravity(Gravity.CENTER_VERTICAL);
-        bottomBar.setPadding(dp(4), dp(6), dp(4), dp(8));
+        bottomBar.setOrientation(LinearLayout.VERTICAL);
+        bottomBar.setPadding(dp(6), dp(6), dp(6), dp(6));
         bottomBar.setBackgroundColor(Color.rgb(17, 24, 39));
+        addressRow = new LinearLayout(this);
+        addressRow.setOrientation(LinearLayout.HORIZONTAL);
+        addressRow.setGravity(Gravity.CENTER_VERTICAL);
+        toolbarRow = new LinearLayout(this);
+        toolbarRow.setOrientation(LinearLayout.HORIZONTAL);
+        toolbarRow.setGravity(Gravity.CENTER_VERTICAL);
 
         backBtn = navButton("‹", "戻る");
         forwardBtn = navButton("›", "進む");
         reloadBtn = navButton("↻", "再読み込み");
+        homeBtn = navButton("⌂", "ホーム");
+        shieldBtn = navButton("🦁", "Shields");
         tabBtn = navButton("1", "タブ");
-        menuBtn = navButton("☰", "メニュー");
+        menuBtn = navButton("⋮", "メニュー");
 
         address = new AutoCompleteTextView(this);
         address.setSingleLine(true);
@@ -318,6 +328,8 @@ public class MainActivity extends Activity {
         tabBtn.setOnClickListener(v -> showTabs());
         tabBtn.setOnLongClickListener(v -> { newTab(HOME, true); return true; });
         tabBtn.setOnTouchListener(new SwipeTabs());
+        homeBtn.setOnClickListener(v -> loadHome(currentWeb()));
+        shieldBtn.setOnClickListener(v -> showShields());
         menuBtn.setOnClickListener(v -> showMenu());
         menuBtn.setOnLongClickListener(v -> { addBookmark(); return true; });
 
@@ -345,20 +357,38 @@ public class MainActivity extends Activity {
 
     private void applyHandedness() {
         bottomBar.removeAllViews();
-        View[] order = leftHanded
-                ? new View[]{menuBtn, tabBtn, address, reloadBtn, forwardBtn, backBtn}
-                : new View[]{backBtn, forwardBtn, reloadBtn, address, tabBtn, menuBtn};
-        for (View v : order) {
-            if (v == address) {
-                bottomBar.addView(v, new LinearLayout.LayoutParams(0, dp(isTablet ? 54 : 48), 1f));
-            } else {
-                bottomBar.addView(v, new LinearLayout.LayoutParams(dp(isTablet ? 58 : 44), dp(isTablet ? 60 : 52)));
+        addressRow.removeAllViews();
+        toolbarRow.removeAllViews();
+        int btnH = dp(isTablet ? 58 : 50);
+        if (leftHanded) {
+            addressRow.addView(reloadBtn, new LinearLayout.LayoutParams(dp(52), btnH));
+            addressRow.addView(address, new LinearLayout.LayoutParams(
+                    0, dp(isTablet ? 52 : 46), 1f));
+            addressRow.addView(shieldBtn, new LinearLayout.LayoutParams(dp(64), btnH));
+            View[] order = {menuBtn, tabBtn, homeBtn, forwardBtn, backBtn};
+            for (View v : order) {
+                toolbarRow.addView(v, new LinearLayout.LayoutParams(0, btnH, 1f));
+            }
+        } else {
+            addressRow.addView(shieldBtn, new LinearLayout.LayoutParams(dp(64), btnH));
+            addressRow.addView(address, new LinearLayout.LayoutParams(
+                    0, dp(isTablet ? 52 : 46), 1f));
+            addressRow.addView(reloadBtn, new LinearLayout.LayoutParams(dp(52), btnH));
+            View[] order = {backBtn, forwardBtn, homeBtn, tabBtn, menuBtn};
+            for (View v : order) {
+                toolbarRow.addView(v, new LinearLayout.LayoutParams(0, btnH, 1f));
             }
         }
+        bottomBar.addView(addressRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        bottomBar.addView(toolbarRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         if (bottomBar.getParent() == null) {
-            LinearLayout root = (LinearLayout) ((ViewGroup) findViewById(android.R.id.content)).getChildAt(0);
+            LinearLayout root = (LinearLayout) ((ViewGroup) findViewById(
+                    android.R.id.content)).getChildAt(0);
             root.addView(bottomBar, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
         }
     }
 
@@ -386,8 +416,12 @@ public class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, !prefs.getBoolean("block3p", true));
 
         web.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 String url = req.getUrl().toString();
+                if (url.endsWith(".user.js")) {
+                    promptInstallExtension(url);
+                    return true;
+                }
                 if (req.isForMainFrame() && url.startsWith("http")) {
                     String cleaned = url;
                     if (prefs.getBoolean("stripParams", true)) cleaned = stripTrackingParams(cleaned);
@@ -442,6 +476,11 @@ public class MainActivity extends Activity {
                 }
                 return super.shouldInterceptRequest(view, req);
             }
+            @Override public void onPageStarted(WebView view, String url,
+                    android.graphics.Bitmap favicon) {
+                injectExtensions(view, url, true);
+            }
+
             @Override public void onPageFinished(WebView view, String url) {
                 if (url != null && url.startsWith("http")) {
                     StringBuilder js = new StringBuilder();
@@ -494,6 +533,7 @@ public class MainActivity extends Activity {
                             && customJs != null && !customJs.isEmpty()) {
                         view.evaluateJavascript(customJs, null);
                     }
+                    injectExtensions(view, url, false);
                 }
                 if (view == currentWeb()) updateChrome();
                 if (!prefs.getBoolean("privateMode", false)
@@ -679,12 +719,17 @@ public class MainActivity extends Activity {
         boolean labels = prefs.getBoolean("buttonLabels", true);
         backBtn.setText(labels ? "‹\n戻る" : "‹");
         forwardBtn.setText(labels ? "›\n進む" : "›");
-        reloadBtn.setText(labels ? "↻\n更新" : "↻");
+        reloadBtn.setText("↻");
         tabBtn.setText(labels ? tabs.size() + "\nタブ" : String.valueOf(tabs.size()));
-        menuBtn.setText(labels ? "☰\nメニュー" : "☰");
+        menuBtn.setText(labels ? "⋮\nメニュー" : "⋮");
+        homeBtn.setText(labels ? "⌂\nホーム" : "⌂");
+        shieldBtn.setText("🦁" + blockedCount.get());
+        shieldBtn.setTextSize(14);
         int ts = labels ? 13 : (isTablet ? 24 : 21);
         backBtn.setTextSize(ts); forwardBtn.setTextSize(ts);
-        reloadBtn.setTextSize(ts); tabBtn.setTextSize(ts); menuBtn.setTextSize(ts);
+        reloadBtn.setTextSize(isTablet ? 22 : 19);
+        homeBtn.setTextSize(ts);
+        tabBtn.setTextSize(ts); menuBtn.setTextSize(ts);
         backBtn.setAlpha(web.canGoBack() ? 1f : 0.35f);
         forwardBtn.setAlpha(web.canGoForward() ? 1f : 0.35f);
         refreshTabStrip();
@@ -735,7 +780,16 @@ public class MainActivity extends Activity {
                 + "button{padding:0 20px;border:0;border-radius:28px;background:#38bdf8;font-size:16px}"
                 + ".grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:26px}"
                 + "a{display:block;padding:20px 16px;background:#1f2937;color:#fff;text-decoration:none;border-radius:18px;font-size:17px}"
-                + "</style></head><body><h1>片手ブラウザ</h1><p>操作は全部、下にあります。</p>"
+                + ".stats{display:flex;gap:12px;margin:22px 0}"
+                + ".stat{flex:1;background:#1f2937;border-radius:18px;padding:16px;text-align:center}"
+                + ".stat b{display:block;font-size:26px;color:#fb923c}"
+                + ".stat span{color:#9ca3af;font-size:13px}"
+                + "</style></head><body><h1>🦁 片手ブラウザ</h1>"
+                + "<p>操作は全部、下にあります。</p>"
+                + "<div class='stats'><div class='stat'><b>" + blockedCount.get()
+                + "</b><span>ブロックした追跡・広告</span></div>"
+                + "<div class='stat'><b>" + filterHosts.size()
+                + "</b><span>フィルタドメイン</span></div></div>"
                 + "<form action='https://duckduckgo.com/'><input name='q' placeholder='検索' autofocus>"
                 + "<button>検索</button></form><div class='grid'>"
                 + links.toString()
@@ -795,6 +849,7 @@ public class MainActivity extends Activity {
                 "🎨 UI設定",
                 "🛡 フィルタリスト更新",
                 "🚫 要素をブロック",
+                "🧩 拡張機能",
                 "文字サイズ",
                 "検索エンジン",
                 prefs.getBoolean("adblock", true) ? "広告ブロック: ON" : "広告ブロック: OFF",
@@ -810,9 +865,33 @@ public class MainActivity extends Activity {
                 "ホーム"
         };
         GridView grid = new GridView(this);
-        grid.setNumColumns(isTablet ? 2 : 1);
-        grid.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_list_item_1, items));
+        grid.setNumColumns(isTablet ? 5 : 4);
+        grid.setPadding(dp(12), dp(12), dp(12), dp(12));
+        grid.setVerticalSpacing(dp(8));
+        grid.setHorizontalSpacing(dp(8));
+        int[] colors = themeColors();
+        grid.setBackgroundColor(colors[0]);
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, 0, items) {
+            @Override public View getView(int pos, View convert, ViewGroup parent) {
+                TextView tv = convert instanceof TextView ? (TextView) convert
+                        : new TextView(MainActivity.this);
+                String item = items[pos];
+                int sp = item.indexOf(' ');
+                String icon = sp > 0 && sp <= 3 ? item.substring(0, sp) : "・";
+                String label = sp > 0 && sp <= 3 ? item.substring(sp + 1) : item;
+                tv.setText(icon + "\n" + label);
+                tv.setTextColor(colors[2]);
+                tv.setTextSize(12);
+                tv.setGravity(Gravity.CENTER);
+                tv.setPadding(dp(4), dp(14), dp(4), dp(14));
+                GradientDrawable cell = new GradientDrawable();
+                cell.setColor(colors[1]);
+                cell.setCornerRadius(dp(16));
+                tv.setBackground(cell);
+                return tv;
+            }
+        };
+        grid.setAdapter(adapter);
         final AlertDialog[] holder = new AlertDialog[1];
         grid.setOnItemClickListener((parent, view, pos, id) -> {
             if (holder[0] != null) holder[0].dismiss();
@@ -855,9 +934,9 @@ public class MainActivity extends Activity {
             case 13: showUiSettings(); break;
             case 14: updateFilterLists(true); break;
             case 15: startElementPicker(); break;
-            case 16: chooseTextZoom(); break;
-            case 17: chooseSearchEngine(); break;
-            case 18: {
+            case 17: chooseTextZoom(); break;
+            case 18: chooseSearchEngine(); break;
+            case 19: {
                 boolean on = !prefs.getBoolean("adblock", true);
                 prefs.edit().putBoolean("adblock", on).apply();
                 Toast.makeText(this, "広告・トラッキングブロック " + (on ? "ON" : "OFF"),
@@ -865,16 +944,16 @@ public class MainActivity extends Activity {
                 currentWeb().reload();
                 break;
             }
-            case 19: showPrivacySettings(); break;
-            case 20: showPrivacyStatus(); break;
-            case 21: showDeleteData(); break;
-            case 22: copyText(currentWeb().getUrl()); break;
-            case 23: sharePage(); break;
-            case 24: setDefaultBrowser(); break;
-            case 25: checkUpdate(true); break;
-            case 26: showUpdateSettings(); break;
-            case 27: showVersion(); break;
-            case 28: loadHome(currentWeb()); break;
+            case 20: showPrivacySettings(); break;
+            case 21: showPrivacyStatus(); break;
+            case 22: showDeleteData(); break;
+            case 23: copyText(currentWeb().getUrl()); break;
+            case 24: sharePage(); break;
+            case 25: setDefaultBrowser(); break;
+            case 26: checkUpdate(true); break;
+            case 27: showUpdateSettings(); break;
+            case 28: showVersion(); break;
+            case 29: loadHome(currentWeb()); break;
         }
     }
 
@@ -1649,7 +1728,7 @@ public class MainActivity extends Activity {
             findInput.setTextColor(c[2]);
             findInput.setHintTextColor(c[3]);
         }
-        for (Button b : new Button[]{backBtn, forwardBtn, reloadBtn, tabBtn, menuBtn}) {
+        for (Button b : new Button[]{backBtn, forwardBtn, reloadBtn, tabBtn, menuBtn, homeBtn, shieldBtn}) {
             if (b != null) b.setTextColor(c[2]);
         }
         address.setTextColor(c[2]);
@@ -1953,6 +2032,266 @@ public class MainActivity extends Activity {
                 + "},{capture:true,once:true});"
                 + "})()";
         currentWeb().evaluateJavascript(script, null);
+    }
+
+
+    // ---------- Shields (Brave-like) ----------
+
+    private void showShields() {
+        String host = "";
+        try { host = Uri.parse(currentWeb().getUrl()).getHost(); } catch (Exception ignored) { }
+        String[] keys = {"adblock", "block3pCookies", "block3pScripts",
+                "stripTracking", "httpsFirst", "forceDark"};
+        String[] labels = {"広告・トラッキング遮断", "サードパーティCookie遮断",
+                "外部スクリプト/フレーム遮断", "追跡パラメータ除去",
+                "HTTPS優先", "全ページダーク"};
+        boolean[] defaults = {true, true, false, true, true, false};
+        String[] items = new String[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            items[i] = (prefs.getBoolean(keys[i], defaults[i]) ? "🟢 " : "⚪ ")
+                    + labels[i];
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("🦁 Shields" + (host == null || host.isEmpty() ? "" : " — " + host)
+                        + "\nブロック済み: " + blockedCount.get() + "件")
+                .setItems(items, (d, which) -> {
+                    prefs.edit().putBoolean(keys[which],
+                            !prefs.getBoolean(keys[which], defaults[which])).apply();
+                    currentWeb().reload();
+                    showShields();
+                })
+                .setNegativeButton("閉じる", null)
+                .show();
+        bottomize(dialog);
+    }
+
+    // ---------- extensions (userscript engine) ----------
+
+    private JSONArray loadExtensions() {
+        try {
+            return new JSONArray(prefs.getString("extensions", "[]"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    private void saveExtensions(JSONArray arr) {
+        prefs.edit().putString("extensions", arr.toString()).apply();
+    }
+
+    private boolean matchPattern(String pattern, String url) {
+        if (pattern == null || url == null) return false;
+        if ("<all_urls>".equals(pattern) || "*".equals(pattern)) return true;
+        String regex = "^" + pattern.replace(".", "\\.")
+                .replace("*", ".*") + "$";
+        try {
+            return url.matches(regex);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void injectExtensions(WebView view, String url, boolean start) {
+        if (url == null || HOME.equals(url) || url.startsWith("data:")) return;
+        JSONArray arr = loadExtensions();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject ext = arr.optJSONObject(i);
+            if (ext == null || !ext.optBoolean("enabled", true)) continue;
+            boolean atStart = "document-start".equals(ext.optString("runAt", ""));
+            if (atStart != start) continue;
+            JSONArray matches = ext.optJSONArray("match");
+            boolean hit = matches == null || matches.length() == 0;
+            if (matches != null) {
+                for (int j = 0; j < matches.length(); j++) {
+                    if (matchPattern(matches.optString(j), url)) { hit = true; break; }
+                }
+            }
+            if (hit) {
+                view.evaluateJavascript(
+                        "(function(){try{" + ext.optString("code", "")
+                                + "}catch(e){}})()", null);
+            }
+        }
+    }
+
+    private JSONObject parseUserscript(String code, String sourceUrl) throws Exception {
+        String name = "拡張機能";
+        String runAt = "document-end";
+        JSONArray matches = new JSONArray();
+        boolean inMeta = false;
+        for (String line : code.split("\n")) {
+            String t = line.trim();
+            if (t.contains("==UserScript==")) inMeta = true;
+            else if (t.contains("==/UserScript==")) break;
+            else if (inMeta && t.startsWith("//")) {
+                String body = t.substring(2).trim();
+                if (body.startsWith("@name")) {
+                    name = body.substring(5).trim();
+                } else if (body.startsWith("@match")
+                        || body.startsWith("@include")) {
+                    String pat = body.substring(body.indexOf(' ')).trim();
+                    matches.put(pat);
+                } else if (body.startsWith("@run-at")) {
+                    runAt = body.substring(7).trim();
+                }
+            }
+        }
+        JSONObject ext = new JSONObject();
+        ext.put("name", name);
+        ext.put("match", matches);
+        ext.put("runAt", runAt);
+        ext.put("code", code);
+        ext.put("enabled", true);
+        ext.put("source", sourceUrl);
+        return ext;
+    }
+
+    private void installExtensionFromUrl(String url) {
+        Toast.makeText(this, "拡張機能を取得中…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                String code = fetchText(url);
+                JSONObject ext = parseUserscript(code, url);
+                runOnUiThread(() -> {
+                    AlertDialog dialog = new AlertDialog.Builder(this)
+                            .setTitle("拡張機能をインストール")
+                            .setMessage(ext.optString("name")
+                                    + "\n\n対象: " + ext.optJSONArray("match")
+                                    + "\n\n※拡張機能のコードはページ内で実行されます。"
+                                    + "信頼できる提供元のものだけ入れてください。")
+                            .setPositiveButton("インストール", (d, w) -> {
+                                JSONArray arr = loadExtensions();
+                                JSONArray next = new JSONArray();
+                                for (int i = 0; i < arr.length(); i++) {
+                                    JSONObject e = arr.optJSONObject(i);
+                                    if (e != null && !ext.optString("name")
+                                            .equals(e.optString("name"))) {
+                                        next.put(e);
+                                    }
+                                }
+                                next.put(ext);
+                                saveExtensions(next);
+                                Toast.makeText(this, "インストールしました: "
+                                        + ext.optString("name"),
+                                        Toast.LENGTH_SHORT).show();
+                                currentWeb().reload();
+                            })
+                            .setNegativeButton("キャンセル", null)
+                            .show();
+                    bottomize(dialog);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "取得できませんでした", Toast.LENGTH_SHORT).show());
+            }
+        }).start();
+    }
+
+    private void promptInstallExtension(String url) {
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("拡張機能（ユーザースクリプト）")
+                .setMessage(url + "\n\nインストールしますか？")
+                .setPositiveButton("インストール", (d, w) -> installExtensionFromUrl(url))
+                .setNegativeButton("キャンセル", null)
+                .show();
+        bottomize(dialog);
+    }
+
+    private void showExtensions() {
+        JSONArray arr = loadExtensions();
+        List<String> items = new ArrayList<>();
+        items.add("＋ URLからインストール");
+        items.add("⭐ おすすめ拡張機能");
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject e = arr.optJSONObject(i);
+            if (e != null) {
+                items.add((e.optBoolean("enabled", true) ? "🟢 " : "⚪ ")
+                        + e.optString("name"));
+            }
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("🧩 拡張機能（タップ: ON/OFF、長押し相当は削除確認）")
+                .setItems(items.toArray(new String[0]), (d, which) -> {
+                    if (which == 0) {
+                        EditText input = new EditText(this);
+                        input.setHint("https://…/xxx.user.js");
+                        AlertDialog inputDialog = new AlertDialog.Builder(this)
+                                .setTitle("URLからインストール")
+                                .setMessage("Greasy Fork等の .user.js URLを貼ってください")
+                                .setView(input)
+                                .setPositiveButton("取得", (dd, w) -> {
+                                    String u = input.getText().toString().trim();
+                                    if (!u.isEmpty()) installExtensionFromUrl(u);
+                                })
+                                .setNegativeButton("キャンセル", null)
+                                .show();
+                        bottomize(inputDialog);
+                    } else if (which == 1) {
+                        showExtensionGallery();
+                    } else {
+                        int idx = which - 2;
+                        JSONObject e = arr.optJSONObject(idx);
+                        if (e == null) return;
+                        AlertDialog action = new AlertDialog.Builder(this)
+                                .setTitle(e.optString("name"))
+                                .setItems(new String[]{
+                                        e.optBoolean("enabled", true)
+                                                ? "無効にする" : "有効にする",
+                                        "削除する"}, (dd, w) -> {
+                                    try {
+                                        if (w == 0) {
+                                            e.put("enabled",
+                                                    !e.optBoolean("enabled", true));
+                                            saveExtensions(arr);
+                                        } else {
+                                            JSONArray next = new JSONArray();
+                                            for (int i = 0; i < arr.length(); i++) {
+                                                if (i != idx) next.put(arr.get(i));
+                                            }
+                                            saveExtensions(next);
+                                        }
+                                    } catch (Exception ignored) { }
+                                    showExtensions();
+                                })
+                                .show();
+                        bottomize(action);
+                    }
+                })
+                .setNegativeButton("閉じる", null)
+                .show();
+        bottomize(dialog);
+    }
+
+    private void showExtensionGallery() {
+        Toast.makeText(this, "おすすめを取得中…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                String json = fetchText("https://raw.githubusercontent.com/"
+                        + "takeyato/onehandbrowser/main/extensions/index.json");
+                JSONArray list = new JSONArray(json);
+                String[] names = new String[list.length()];
+                for (int i = 0; i < list.length(); i++) {
+                    JSONObject e = list.optJSONObject(i);
+                    names[i] = e.optString("name") + "\n" + e.optString("desc");
+                }
+                runOnUiThread(() -> {
+                    AlertDialog dialog = new AlertDialog.Builder(this)
+                            .setTitle("⭐ おすすめ拡張機能")
+                            .setItems(names, (d, which) -> {
+                                JSONObject e = list.optJSONObject(which);
+                                if (e != null) {
+                                    installExtensionFromUrl(e.optString("url"));
+                                }
+                            })
+                            .setNegativeButton("閉じる", null)
+                            .show();
+                    bottomize(dialog);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "取得できませんでした", Toast.LENGTH_SHORT).show());
+            }
+        }).start();
     }
 
     private void saveTabs() {
