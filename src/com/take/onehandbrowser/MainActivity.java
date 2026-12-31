@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 10;
-    private static final String VERSION_NAME = "0.10";
+    private static final int VERSION_CODE = 11;
+    private static final String VERSION_NAME = "0.11";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -121,6 +121,63 @@ public class MainActivity extends Activity {
     private LinearLayout tabStrip;
     private final AtomicInteger blockedCount = new AtomicInteger(0);
     private LinearLayout rootLayout;
+    private static final String AUTO_PAGING_JS = "(function(){"
+            + "if(window.__ohbPaging)return;window.__ohbPaging=true;"
+            + "var visited={};visited[location.href]=1;var loading=false;"
+            + "function findNext(doc){"
+            + "var l=doc.querySelector('link[rel=next]');"
+            + "if(l&&l.href)return l.href;"
+            + "var as=doc.querySelectorAll('a[href]');"
+            + "for(var i=0;i<as.length;i++){var a=as[i];"
+            + "var t=(a.textContent||'').trim();"
+            + "var rel=(a.getAttribute('rel')||'');"
+            + "if(rel.indexOf('next')>=0)return a.href;"
+            + "if(/^(次へ|次のページ|次|Next|›|»|＞|>)$/i.test(t))return a.href;"
+            + "if(/(next|pagination-next|pager-next)/i.test(a.className||''))"
+            + "return a.href;}"
+            + "return null;}"
+            + "var nextUrl=findNext(document);"
+            + "if(!nextUrl||visited[nextUrl])return;"
+            + "var sentinel=document.createElement('div');"
+            + "sentinel.style.cssText='height:1px';"
+            + "document.body.appendChild(sentinel);"
+            + "var note=document.createElement('div');"
+            + "note.style.cssText='text-align:center;padding:18px;color:#9ca3af;"
+            + "font-size:14px;display:none';"
+            + "note.textContent='次のページを読み込み中…';"
+            + "document.body.appendChild(note);"
+            + "function mainOf(doc){return doc.querySelector('article')"
+            + "||doc.querySelector('main')||doc.querySelector('[role=main]')"
+            + "||doc.body;}"
+            + "function load(){"
+            + "if(loading||!nextUrl||visited[nextUrl])return;"
+            + "loading=true;note.style.display='block';"
+            + "fetch(nextUrl,{credentials:'same-origin'})"
+            + ".then(function(r){return r.text()})"
+            + ".then(function(html){"
+            + "var doc=new DOMParser().parseFromString(html,'text/html');"
+            + "var src=mainOf(doc);var dst=mainOf(document);"
+            + "if(src&&dst){"
+            + "var sep=document.createElement('hr');"
+            + "sep.style.cssText='border:0;border-top:2px solid #374151;"
+            + "margin:28px 0';dst.appendChild(sep);"
+            + "Array.prototype.slice.call(src.childNodes).forEach(function(n){"
+            + "if(n.nodeType===1&&(n.tagName==='SCRIPT'||n.tagName==='STYLE'))return;"
+            + "dst.appendChild(document.importNode(n,true));});}"
+            + "visited[nextUrl]=1;"
+            + "try{history.replaceState(null,'',nextUrl)}catch(e){}"
+            + "nextUrl=findNext(doc);"
+            + "if(nextUrl&&!visited[nextUrl]){"
+            + "document.body.appendChild(sentinel);"
+            + "document.body.appendChild(note);}"
+            + "loading=false;note.style.display='none';})"
+            + ".catch(function(){loading=false;note.style.display='none';"
+            + "nextUrl=null;});}"
+            + "var io=new IntersectionObserver(function(es){"
+            + "es.forEach(function(e){if(e.isIntersecting)load();});"
+            + "},{rootMargin:'600px'});"
+            + "io.observe(sentinel);"
+            + "})()";
     private String fullUrl = "";
     private final Set<String> filterHosts = new HashSet<>();
     private final List<String> cosmeticSelectors = new ArrayList<>();
@@ -446,6 +503,9 @@ public class MainActivity extends Activity {
 
     private WebView createWebView() {
         WebView web = new WebView(this);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.setVerticalScrollBarEnabled(true);
+        web.setScrollbarFadingEnabled(true);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -621,6 +681,9 @@ public class MainActivity extends Activity {
                         view.evaluateJavascript(customJs, null);
                     }
                     injectExtensions(view, url, false);
+                    if (prefs.getBoolean("autoPaging", true)) {
+                        view.evaluateJavascript(AUTO_PAGING_JS, null);
+                    }
                 }
                 if (view == currentWeb()) updateChrome();
                 if (!prefs.getBoolean("privateMode", false)
@@ -1975,6 +2038,9 @@ public class MainActivity extends Activity {
                 "ホーム画面カスタマイズ",
                 "smart".equals(prefs.getString("darkModeStyle", "smart"))
                         ? "ダーク方式: スマートCSS" : "ダーク方式: 反転",
+                prefs.getBoolean("autoPaging", true)
+                        ? "自動ページング（スクロールで次ページ）: ON"
+                        : "自動ページング（スクロールで次ページ）: OFF",
         };
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("UI設定")
@@ -1988,6 +2054,12 @@ public class MainActivity extends Activity {
                             showUiSettings();
                             break;
                         }
+                        case 8:
+                            prefs.edit().putBoolean("autoPaging",
+                                    !prefs.getBoolean("autoPaging", true)).apply();
+                            currentWeb().reload();
+                            showUiSettings();
+                            break;
                         case 1:
                             prefs.edit().putBoolean("forceDark",
                                     !prefs.getBoolean("forceDark", false)).apply();
