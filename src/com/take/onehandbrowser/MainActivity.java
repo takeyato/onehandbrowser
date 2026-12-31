@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 12;
-    private static final String VERSION_NAME = "0.12";
+    private static final int VERSION_CODE = 13;
+    private static final String VERSION_NAME = "0.13";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -2495,7 +2495,7 @@ public class MainActivity extends Activity {
                 + "var shield=document.createElement('div');"
                 + "shield.style.cssText='position:fixed;inset:0;"
                 + "z-index:2147483645;background:rgba(0,0,0,0.01);"
-                + "touch-action:none';"
+                + "';"
                 + "document.body.appendChild(shield);"
                 + "var hl=document.createElement('div');"
                 + "hl.style.cssText='position:fixed;z-index:2147483646;pointer-events:none;"
@@ -2530,8 +2530,6 @@ public class MainActivity extends Activity {
                 + "return parts.join(' > ');}"
                 + "function cleanup(){hl.remove();bar.remove();shield.remove();"
                 + "window.__ohbPicker=false;}"
-                + "shield.addEventListener('touchstart',function(ev){"
-                + "ev.preventDefault();ev.stopPropagation();},{passive:false});"
                 + "shield.addEventListener('click',function(ev){"
                 + "ev.preventDefault();ev.stopPropagation();"
                 + "shield.style.display='none';"
