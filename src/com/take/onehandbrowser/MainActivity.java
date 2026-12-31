@@ -22,6 +22,7 @@ import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.Window;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -38,6 +39,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
+import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.ArrayAdapter;
@@ -45,6 +47,8 @@ import android.widget.AutoCompleteTextView;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.GridView;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
@@ -58,6 +62,7 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.InputStreamReader;
 import java.io.UnsupportedEncodingException;
 import java.net.HttpURLConnection;
@@ -67,13 +72,18 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.List;
 
 public class MainActivity extends Activity {
     private static final String HOME = "about:home";
     private static final int REQ_FILE = 1001;
-    private static final int VERSION_CODE = 3;
-    private static final String VERSION_NAME = "0.3";
+    private static final int REQ_IMPORT = 1003;
+    private static final int REQ_EXPORT = 1004;
+    private static final int VERSION_CODE = 4;
+    private static final String VERSION_NAME = "0.4";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -95,14 +105,28 @@ public class MainActivity extends Activity {
     private boolean leftHanded = false;
     private String defaultUa;
     private String lastClosedUrl;
+    private boolean isTablet;
+    private HorizontalScrollView tabStripScroll;
+    private LinearLayout tabStrip;
+    private final AtomicInteger blockedCount = new AtomicInteger(0);
     private LinearLayout findBar;
     private EditText findInput;
-    private String searchTemplate = "https://www.google.com/search?q=%s";
+    private String searchTemplate = "https://duckduckgo.com/?q=%s";
     private String customJs = "";
     private final Set<String> blockedHosts = new HashSet<>(Arrays.asList(
             "doubleclick.net", "googlesyndication.com", "googleadservices.com",
             "adservice.google.com", "amazon-adsystem.com", "ads.yahoo.com",
-            "scorecardresearch.com", "taboola.com", "outbrain.com"));
+            "scorecardresearch.com", "taboola.com", "outbrain.com",
+            "google-analytics.com", "analytics.google.com", "googletagmanager.com",
+            "connect.facebook.net", "ads-twitter.com", "analytics.twitter.com",
+            "bat.bing.com", "clarity.ms", "hotjar.com", "mixpanel.com",
+            "segment.com", "segment.io", "amplitude.com", "fullstory.com",
+            "mouseflow.com", "criteo.com", "adnxs.com", "pubmatic.com",
+            "rubiconproject.com", "openx.net", "smartadserver.com",
+            "sharethrough.com", "teads.tv", "casalemedia.com", "sovrn.com",
+            "adsrvr.org", "demdex.net", "bluekai.com", "krxd.net",
+            "moatads.com", "media.net", "propellerads.com", "popads.net",
+            "exoclick.com", "adsterra.com", "aax.amazon-adsystem.com"));
     private List<String[]> shortcuts = new ArrayList<>(Arrays.asList(
             new String[]{"Google", "https://www.google.com"},
             new String[]{"YouTube", "https://www.youtube.com"},
@@ -119,6 +143,7 @@ public class MainActivity extends Activity {
         leftHanded = prefs.getBoolean("leftHanded", false);
         desktopMode = prefs.getBoolean("desktop", false);
         loadConfigCache();
+        isTablet = getResources().getConfiguration().smallestScreenWidthDp >= 600;
         buildUi();
 
         String intentUrl = getIntent() != null && getIntent().getData() != null
@@ -166,6 +191,17 @@ public class MainActivity extends Activity {
         progress.setVisibility(View.GONE);
         root.addView(progress, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
+
+        tabStripScroll = new HorizontalScrollView(this);
+        tabStripScroll.setHorizontalScrollBarEnabled(false);
+        tabStripScroll.setBackgroundColor(Color.rgb(17, 24, 39));
+        tabStrip = new LinearLayout(this);
+        tabStrip.setOrientation(LinearLayout.HORIZONTAL);
+        tabStrip.setPadding(dp(6), dp(6), dp(6), dp(2));
+        tabStripScroll.addView(tabStrip);
+        tabStripScroll.setVisibility(isTablet ? View.VISIBLE : View.GONE);
+        root.addView(tabStripScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         findBar = new LinearLayout(this);
         findBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -275,7 +311,7 @@ public class MainActivity extends Activity {
         b.setText(text);
         b.setContentDescription(desc);
         b.setTextColor(Color.WHITE);
-        b.setTextSize(21);
+        b.setTextSize(isTablet ? 24 : 21);
         b.setAllCaps(false);
         b.setMinWidth(0);
         b.setMinimumWidth(0);
@@ -291,9 +327,9 @@ public class MainActivity extends Activity {
                 : new View[]{backBtn, forwardBtn, reloadBtn, address, tabBtn, menuBtn};
         for (View v : order) {
             if (v == address) {
-                bottomBar.addView(v, new LinearLayout.LayoutParams(0, dp(48), 1f));
+                bottomBar.addView(v, new LinearLayout.LayoutParams(0, dp(isTablet ? 54 : 48), 1f));
             } else {
-                bottomBar.addView(v, new LinearLayout.LayoutParams(dp(44), dp(52)));
+                bottomBar.addView(v, new LinearLayout.LayoutParams(dp(isTablet ? 58 : 44), dp(isTablet ? 60 : 52)));
             }
         }
         if (bottomBar.getParent() == null) {
@@ -318,17 +354,29 @@ public class MainActivity extends Activity {
         s.setSupportMultipleWindows(true);
         s.setJavaScriptCanOpenWindowsAutomatically(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        s.setSafeBrowsingEnabled(true);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setSafeBrowsingEnabled(prefs.getBoolean("safeBrowsing", false));
         s.setTextZoom(prefs.getInt("textZoom", 100));
         if (defaultUa == null) defaultUa = s.getUserAgentString();
         applyUa(web);
         CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, !prefs.getBoolean("block3p", true));
 
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 String url = req.getUrl().toString();
+                if (req.isForMainFrame() && url.startsWith("http")) {
+                    String cleaned = url;
+                    if (prefs.getBoolean("stripParams", true)) cleaned = stripTrackingParams(cleaned);
+                    if (prefs.getBoolean("httpsOnly", true) && cleaned.startsWith("http://")
+                            && !isLocalHost(Uri.parse(cleaned).getHost())) {
+                        cleaned = "https://" + cleaned.substring(7);
+                    }
+                    if (!cleaned.equals(url)) {
+                        view.loadUrl(cleaned);
+                        return true;
+                    }
+                }
                 if (url.startsWith("http://") || url.startsWith("https://")
                         || url.startsWith("about:") || url.startsWith("data:")) return false;
                 try {
@@ -345,6 +393,7 @@ public class MainActivity extends Activity {
                     if (host != null) {
                         for (String blocked : blockedHosts) {
                             if (host.equals(blocked) || host.endsWith("." + blocked)) {
+                                blockedCount.incrementAndGet();
                                 return new WebResourceResponse("text/plain", "utf-8",
                                         new ByteArrayInputStream(new byte[0]));
                             }
@@ -354,14 +403,32 @@ public class MainActivity extends Activity {
                 return super.shouldInterceptRequest(view, req);
             }
             @Override public void onPageFinished(WebView view, String url) {
-                if (customJs != null && !customJs.isEmpty()
-                        && url != null && url.startsWith("http")) {
-                    view.evaluateJavascript(customJs, null);
+                if (url != null && url.startsWith("http")) {
+                    StringBuilder js = new StringBuilder();
+                    js.append("try{Object.defineProperty(navigator,'doNotTrack',{get:()=>'1'});}catch(e){}");
+                    if (prefs.getBoolean("disableWebRtc", true)) {
+                        js.append("try{window.RTCPeerConnection=undefined;"
+                                + "window.webkitRTCPeerConnection=undefined;}catch(e){}");
+                    }
+                    if (prefs.getBoolean("adblock", true)) {
+                        js.append("try{var st=document.createElement('style');"
+                                + "st.textContent='ins.adsbygoogle,[id*=\"google_ads\"],"
+                                + "[class*=\"ad-banner\"],[class*=\"adsbygoogle\"]"
+                                + "{display:none!important}';"
+                                + "document.head.appendChild(st);}catch(e){}");
+                    }
+                    view.evaluateJavascript(js.toString(), null);
+                    if (prefs.getBoolean("allowCustomJs", false)
+                            && customJs != null && !customJs.isEmpty()) {
+                        view.evaluateJavascript(customJs, null);
+                    }
                 }
                 if (view == currentWeb()) updateChrome();
-                if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
+                if (!prefs.getBoolean("privateMode", false)
+                        && url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
                     addEntry("history", view.getTitle(), url, 100);
                 }
+                refreshTabStrip();
                 saveTabs();
             }
             @Override public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
@@ -407,6 +474,7 @@ public class MainActivity extends Activity {
                 }
             }
             @Override public void onPermissionRequest(PermissionRequest request) {
+                if (prefs.getBoolean("autoDenyPerms", true)) { request.deny(); return; }
                 new AlertDialog.Builder(MainActivity.this)
                         .setTitle("サイトからの許可リクエスト")
                         .setMessage(request.getOrigin().toString())
@@ -417,6 +485,10 @@ public class MainActivity extends Activity {
             }
             @Override public void onGeolocationPermissionsShowPrompt(String origin,
                     GeolocationPermissions.Callback cb) {
+                if (prefs.getBoolean("autoDenyPerms", true)) {
+                    cb.invoke(origin, false, false);
+                    return;
+                }
                 new AlertDialog.Builder(MainActivity.this)
                         .setTitle("位置情報")
                         .setMessage(origin + " に位置情報を許可しますか？")
@@ -530,6 +602,7 @@ public class MainActivity extends Activity {
         tabBtn.setText(String.valueOf(tabs.size()));
         backBtn.setAlpha(web.canGoBack() ? 1f : 0.35f);
         forwardBtn.setAlpha(web.canGoForward() ? 1f : 0.35f);
+        refreshTabStrip();
         if (!address.hasFocus()) {
             String url = web.getUrl();
             address.setText(url == null || HOME.equals(url) ? "" : url);
@@ -570,7 +643,7 @@ public class MainActivity extends Activity {
                 + ".grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:26px}"
                 + "a{display:block;padding:20px 16px;background:#1f2937;color:#fff;text-decoration:none;border-radius:18px;font-size:17px}"
                 + "</style></head><body><h1>片手ブラウザ</h1><p>操作は全部、下にあります。</p>"
-                + "<form action='https://www.google.com/search'><input name='q' placeholder='検索' autofocus>"
+                + "<form action='https://duckduckgo.com/'><input name='q' placeholder='検索' autofocus>"
                 + "<button>検索</button></form><div class='grid'>"
                 + links.toString()
                 + "</div></body></html>";
@@ -607,6 +680,7 @@ public class MainActivity extends Activity {
                 .setNeutralButton("閉じたタブを復元", (d, w) -> restoreClosedTab())
                 .setNegativeButton("キャンセル", null)
                 .show();
+        bottomize(holder[0]);
     }
 
     private void showMenu() {
@@ -616,6 +690,8 @@ public class MainActivity extends Activity {
                 "☆ ブックマークに追加",
                 "ブックマーク",
                 "履歴",
+                "ブックマークをインポート",
+                "ブックマークをエクスポート",
                 lowered ? "画面を元に戻す" : "画面を下げて片手操作",
                 leftHanded ? "右手用配置にする" : "左手用配置にする",
                 desktopMode ? "スマホ表示に戻す" : "PC表示にする",
@@ -623,6 +699,9 @@ public class MainActivity extends Activity {
                 "文字サイズ",
                 "検索エンジン",
                 prefs.getBoolean("adblock", true) ? "広告ブロック: ON" : "広告ブロック: OFF",
+                "プライバシー設定",
+                "プライバシー状態",
+                "データを削除",
                 "URLをコピー",
                 "共有",
                 "既定のブラウザにする",
@@ -631,43 +710,61 @@ public class MainActivity extends Activity {
                 "バージョン情報",
                 "ホーム"
         };
-        new AlertDialog.Builder(this)
+        GridView grid = new GridView(this);
+        grid.setNumColumns(isTablet ? 2 : 1);
+        grid.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_list_item_1, items));
+        final AlertDialog[] holder = new AlertDialog[1];
+        grid.setOnItemClickListener((parent, view, pos, id) -> {
+            if (holder[0] != null) holder[0].dismiss();
+            handleMenu(pos);
+        });
+        holder[0] = new AlertDialog.Builder(this)
                 .setTitle("メニュー")
-                .setItems(items, (d, which) -> {
-                    switch (which) {
-                        case 0: newTab(HOME, true); break;
-                        case 1: restoreClosedTab(); break;
-                        case 2: addBookmark(); break;
-                        case 3: showList("ブックマーク", loadEntries("bookmarks")); break;
-                        case 4: showList("履歴", loadEntries("history")); break;
-                        case 5: toggleLowered(); break;
-                        case 6:
-                            leftHanded = !leftHanded;
-                            prefs.edit().putBoolean("leftHanded", leftHanded).apply();
-                            applyHandedness();
-                            break;
-                        case 7: toggleDesktop(); break;
-                        case 8: findInPage(); break;
-                        case 9: chooseTextZoom(); break;
-                        case 10: chooseSearchEngine(); break;
-                        case 11: {
-                            boolean on = !prefs.getBoolean("adblock", true);
-                            prefs.edit().putBoolean("adblock", on).apply();
-                            Toast.makeText(this, "広告ブロック " + (on ? "ON" : "OFF"),
-                                    Toast.LENGTH_SHORT).show();
-                            currentWeb().reload();
-                            break;
-                        }
-                        case 12: copyText(currentWeb().getUrl()); break;
-                        case 13: sharePage(); break;
-                        case 14: setDefaultBrowser(); break;
-                        case 15: checkUpdate(true); break;
-                        case 16: showUpdateSettings(); break;
-                        case 17: showVersion(); break;
-                        case 18: loadHome(currentWeb()); break;
-                    }
-                })
+                .setView(grid)
                 .show();
+        bottomize(holder[0]);
+    }
+
+    private void handleMenu(int which) {
+        switch (which) {
+            case 0: newTab(HOME, true); break;
+            case 1: restoreClosedTab(); break;
+            case 2: addBookmark(); break;
+            case 3: showList("ブックマーク", loadEntries("bookmarks")); break;
+            case 4: showList("履歴", loadEntries("history")); break;
+            case 5: showImportHelp(); break;
+            case 6: exportBookmarks(); break;
+            case 7: toggleLowered(); break;
+            case 8:
+                leftHanded = !leftHanded;
+                prefs.edit().putBoolean("leftHanded", leftHanded).apply();
+                applyHandedness();
+                refreshTabStrip();
+                break;
+            case 9: toggleDesktop(); break;
+            case 10: findInPage(); break;
+            case 11: chooseTextZoom(); break;
+            case 12: chooseSearchEngine(); break;
+            case 13: {
+                boolean on = !prefs.getBoolean("adblock", true);
+                prefs.edit().putBoolean("adblock", on).apply();
+                Toast.makeText(this, "広告・トラッキングブロック " + (on ? "ON" : "OFF"),
+                        Toast.LENGTH_SHORT).show();
+                currentWeb().reload();
+                break;
+            }
+            case 14: showPrivacySettings(); break;
+            case 15: showPrivacyStatus(); break;
+            case 16: showDeleteData(); break;
+            case 17: copyText(currentWeb().getUrl()); break;
+            case 18: sharePage(); break;
+            case 19: setDefaultBrowser(); break;
+            case 20: checkUpdate(true); break;
+            case 21: showUpdateSettings(); break;
+            case 22: showVersion(); break;
+            case 23: loadHome(currentWeb()); break;
+        }
     }
 
     private void toggleLowered() {
@@ -745,11 +842,12 @@ public class MainActivity extends Activity {
         }
         String[] items = new String[entries.size()];
         for (int i = 0; i < entries.size(); i++) items[i] = entries.get(i)[0] + "\n" + entries.get(i)[1];
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(title)
                 .setItems(items, (d, which) -> currentWeb().loadUrl(entries.get(which)[1]))
                 .setNegativeButton("閉じる", null)
                 .show();
+        bottomize(dialog);
     }
 
 
@@ -881,6 +979,7 @@ public class MainActivity extends Activity {
     }
 
     private void fetchRemoteConfig(boolean manual) {
+        if (!manual && !prefs.getBoolean("remoteConfig", true)) return;
         String url = prefs.getString("configUrl", "");
         if (url == null || url.trim().isEmpty()) {
             if (manual) showUpdateSettings();
@@ -911,7 +1010,8 @@ public class MainActivity extends Activity {
         String url = prefs.getString("updateUrl", "");
         if (url == null || url.trim().isEmpty()) return;
         long last = prefs.getLong("lastUpdateCheck", 0);
-        if (System.currentTimeMillis() - last > 6L * 60 * 60 * 1000) checkUpdate(false);
+        if (prefs.getBoolean("autoUpdate", true)
+                && System.currentTimeMillis() - last > 60L * 60 * 1000) checkUpdate(false);
     }
 
     private void checkUpdate(boolean manual) {
@@ -1072,6 +1172,331 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+
+    private void bottomize(AlertDialog dialog) {
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setGravity(Gravity.BOTTOM);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private boolean isLocalHost(String host) {
+        if (host == null) return false;
+        return host.equals("localhost") || host.startsWith("192.168.")
+                || host.startsWith("10.") || host.endsWith(".local")
+                || host.matches("^172\\.(1[6-9]|2\\d|3[01])\\..*");
+    }
+
+    private String stripTrackingParams(String url) {
+        try {
+            Uri uri = Uri.parse(url);
+            if (uri.getQuery() == null) return url;
+            Uri.Builder b = uri.buildUpon().clearQuery();
+            boolean changed = false;
+            for (String name : uri.getQueryParameterNames()) {
+                String low = name.toLowerCase();
+                if (low.startsWith("utm_") || low.equals("gclid") || low.equals("fbclid")
+                        || low.equals("msclkid") || low.equals("mc_eid")
+                        || low.equals("igshid") || low.equals("_ga")
+                        || low.equals("yclid") || low.equals("dclid")) {
+                    changed = true;
+                    continue;
+                }
+                for (String v : uri.getQueryParameters(name)) b.appendQueryParameter(name, v);
+            }
+            return changed ? b.build().toString() : url;
+        } catch (Exception e) {
+            return url;
+        }
+    }
+
+    private void refreshTabStrip() {
+        if (tabStrip == null || !isTablet) return;
+        tabStrip.removeAllViews();
+        Button plus = new Button(this);
+        plus.setText("＋");
+        plus.setTextSize(20);
+        plus.setOnClickListener(v -> newTab(HOME, true));
+        if (leftHanded) {
+            tabStrip.addView(plus, new LinearLayout.LayoutParams(dp(56), dp(48)));
+        }
+        for (int i = 0; i < tabs.size(); i++) {
+            final int index = i;
+            String title = tabs.get(i).getTitle();
+            if (title == null || title.isEmpty()) title = "新しいタブ";
+            if (title.length() > 18) title = title.substring(0, 18) + "…";
+            Button chip = new Button(this);
+            chip.setText((i == current ? "● " : "") + title);
+            chip.setTextSize(14);
+            chip.setAllCaps(false);
+            chip.setTextColor(i == current ? Color.WHITE : Color.rgb(209, 213, 219));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(i == current ? Color.rgb(37, 99, 235) : Color.rgb(31, 41, 55));
+            bg.setCornerRadius(dp(14));
+            chip.setBackground(bg);
+            chip.setOnClickListener(v -> showTab(index));
+            chip.setOnLongClickListener(v -> { closeTab(index); return true; });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
+            lp.setMargins(dp(3), 0, dp(3), 0);
+            tabStrip.addView(chip, lp);
+        }
+        if (!leftHanded) {
+            tabStrip.addView(plus, new LinearLayout.LayoutParams(dp(56), dp(48)));
+        }
+    }
+
+    // ---------- privacy ----------
+
+    private void showPrivacySettings() {
+        final String[][] defs = {
+                {"adblock", "広告・トラッキング防止", "1"},
+                {"block3p", "サードパーティCookieを遮断", "1"},
+                {"stripParams", "URLの追跡パラメータを除去", "1"},
+                {"httpsOnly", "HTTPS優先（ローカルIP除く）", "1"},
+                {"privateMode", "履歴を保存しない", "0"},
+                {"clearOnExit", "終了時にCookie・キャッシュ削除", "0"},
+                {"autoDenyPerms", "カメラ・マイク・位置情報を自動拒否", "1"},
+                {"disableWebRtc", "WebRTC無効化（IP漏れ防止）", "1"},
+                {"remoteConfig", "リモート設定(config.json)を取得", "1"},
+                {"allowCustomJs", "リモートのカスタムJSを実行", "0"},
+                {"autoUpdate", "アップデートを自動確認", "1"},
+                {"safeBrowsing", "セーフブラウジング（Google照会あり）", "0"},
+        };
+        String[] labels = new String[defs.length];
+        for (int i = 0; i < defs.length; i++) {
+            boolean on = prefs.getBoolean(defs[i][0], defs[i][2].equals("1"));
+            labels[i] = (on ? "● " : "○ ") + defs[i][1];
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("プライバシー設定（タップで切替）")
+                .setItems(labels, (d, which) -> {
+                    String key = defs[which][0];
+                    boolean on = !prefs.getBoolean(key, defs[which][2].equals("1"));
+                    prefs.edit().putBoolean(key, on).apply();
+                    if (key.equals("block3p")) {
+                        for (WebView w : tabs) {
+                            CookieManager.getInstance()
+                                    .setAcceptThirdPartyCookies(w, !on);
+                        }
+                    }
+                    if (key.equals("safeBrowsing")) {
+                        for (WebView w : tabs) w.getSettings().setSafeBrowsingEnabled(on);
+                    }
+                    showPrivacySettings();
+                })
+                .setNegativeButton("閉じる", null)
+                .show();
+        bottomize(dialog);
+    }
+
+    private void showPrivacyStatus() {
+        String msg = "このアプリ自体は、閲覧データをどこにも送信しません。\n\n"
+                + "・履歴・ブックマーク・タブ: この端末内だけに保存\n"
+                + "・解析SDK・広告SDK: なし\n"
+                + "・通信先: 閲覧するサイト自体と、更新確認/リモート設定の"
+                + "GitHub（IPアドレスとアクセス時刻はGitHub側に見えます。"
+                + "閲覧内容は送りません）\n"
+                + "・検索エンジン既定: DuckDuckGo\n"
+                + "・今回ブロックした広告・計測リクエスト: " + blockedCount.get() + "件\n\n"
+                + "注意: ログインしたサイト自体は、そのサイトにあなたの操作が見えます。"
+                + "完全な匿名化にはVPNやTorが別途必要です。";
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("プライバシー状態")
+                .setMessage(msg)
+                .setPositiveButton("プライバシー設定", (d, w) -> showPrivacySettings())
+                .setNegativeButton("閉じる", null)
+                .show();
+        bottomize(dialog);
+    }
+
+    private void showDeleteData() {
+        String[] items = {"履歴を削除", "Cookie・キャッシュを削除",
+                "履歴＋Cookie・キャッシュを削除", "ブックマークを全削除"};
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("データを削除")
+                .setItems(items, (d, which) -> {
+                    new AlertDialog.Builder(this)
+                            .setTitle("確認")
+                            .setMessage(items[which] + "しますか？")
+                            .setNegativeButton("キャンセル", null)
+                            .setPositiveButton("削除", (d2, w2) -> {
+                                if (which == 0 || which == 2) {
+                                    prefs.edit().remove("history").apply();
+                                    refreshSuggestions();
+                                }
+                                if (which == 1 || which == 2) clearBrowsingData();
+                                if (which == 3) {
+                                    prefs.edit().remove("bookmarks").apply();
+                                    refreshSuggestions();
+                                }
+                                Toast.makeText(this, "削除しました",
+                                        Toast.LENGTH_SHORT).show();
+                            })
+                            .show();
+                })
+                .setNegativeButton("キャンセル", null)
+                .show();
+        bottomize(dialog);
+    }
+
+    private void clearBrowsingData() {
+        CookieManager.getInstance().removeAllCookies(null);
+        CookieManager.getInstance().flush();
+        WebStorage.getInstance().deleteAllData();
+        for (WebView w : tabs) {
+            w.clearCache(true);
+            w.clearFormData();
+        }
+    }
+
+    // ---------- bookmark import / export ----------
+
+    private void showImportHelp() {
+        String msg = "FirefoxやChromeからエクスポートしたブックマークファイル"
+                + "（HTML形式 / FirefoxのJSON形式）を読み込みます。\n\n"
+                + "Firefox（PC）: ブックマーク管理（Ctrl+Shift+O）→"
+                + "インポートとバックアップ → HTMLにエクスポート\n"
+                + "Chrome（PC）: ブックマークマネージャ → ︙ → ブックマークをエクスポート\n\n"
+                + "既存のブックマークと統合され、重複は自動で除かれます。";
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("ブックマークをインポート")
+                .setMessage(msg)
+                .setNegativeButton("キャンセル", null)
+                .setPositiveButton("ファイルを選ぶ", (d, w) -> {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    startActivityForResult(i, REQ_IMPORT);
+                })
+                .show();
+        bottomize(dialog);
+    }
+
+    private void exportBookmarks() {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("text/html");
+        i.putExtra(Intent.EXTRA_TITLE, "bookmarks.html");
+        startActivityForResult(i, REQ_EXPORT);
+    }
+
+    private String readText(Uri uri) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"))) {
+            char[] buf = new char[8192];
+            int n;
+            while ((n = r.read(buf)) != -1) {
+                sb.append(buf, 0, n);
+                if (sb.length() > 10 * 1024 * 1024) break;
+            }
+        }
+        return sb.toString();
+    }
+
+    private void importBookmarks(Uri uri) {
+        new Thread(() -> {
+            try {
+                String text = readText(uri);
+                List<String[]> found = new ArrayList<>();
+                String trimmed = text.trim();
+                if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+                    collectJsonBookmarks(new org.json.JSONTokener(trimmed).nextValue(), found);
+                } else {
+                    Pattern p = Pattern.compile(
+                            "(?is)<a\\s+[^>]*href\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>(.*?)</a>");
+                    Matcher m = p.matcher(text);
+                    while (m.find()) {
+                        String url = unescapeHtml(m.group(1).trim());
+                        String title = unescapeHtml(
+                                m.group(2).replaceAll("(?is)<[^>]+>", "").trim());
+                        if (url.startsWith("http://") || url.startsWith("https://")) {
+                            found.add(new String[]{title.isEmpty() ? url : title, url});
+                        }
+                    }
+                }
+                runOnUiThread(() -> {
+                    List<String[]> entries = loadEntries("bookmarks");
+                    Set<String> seen = new HashSet<>();
+                    for (String[] e : entries) seen.add(e[1]);
+                    int added = 0;
+                    for (String[] f : found) {
+                        if (seen.add(f[1])) { entries.add(f); added++; }
+                    }
+                    while (entries.size() > 2000) entries.remove(entries.size() - 1);
+                    StringBuilder sb = new StringBuilder();
+                    for (String[] e : entries) {
+                        sb.append(e[0].replace("\n", " ").replace("\t", " "))
+                                .append('\t').append(e[1]).append('\n');
+                    }
+                    prefs.edit().putString("bookmarks", sb.toString()).apply();
+                    refreshSuggestions();
+                    Toast.makeText(this,
+                            "インポート完了: " + added + "件追加（合計"
+                                    + entries.size() + "件）",
+                            Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "読み込めませんでした。HTML/JSON形式か確認してください",
+                        Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void collectJsonBookmarks(Object node, List<String[]> out) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            String uri = o.optString("uri", "");
+            if (uri.startsWith("http://") || uri.startsWith("https://")) {
+                String title = o.optString("title", uri);
+                out.add(new String[]{title.isEmpty() ? uri : title, uri});
+            }
+            JSONArray children = o.optJSONArray("children");
+            if (children != null) {
+                for (int i = 0; i < children.length(); i++) {
+                    collectJsonBookmarks(children.opt(i), out);
+                }
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) collectJsonBookmarks(a.opt(i), out);
+        }
+    }
+
+    private String unescapeHtml(String s) {
+        return s.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'");
+    }
+
+    private void writeExport(Uri uri) {
+        new Thread(() -> {
+            try {
+                StringBuilder sb = new StringBuilder();
+                sb.append("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n"
+                        + "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n"
+                        + "<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n");
+                for (String[] e : loadEntries("bookmarks")) {
+                    sb.append("<DT><A HREF=\"").append(e[1].replace("\"", "%22"))
+                            .append("\">").append(e[0].replace("<", "&lt;"))
+                            .append("</A>\n");
+                }
+                sb.append("</DL><p>\n");
+                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    out.write(sb.toString().getBytes("UTF-8"));
+                }
+                runOnUiThread(() -> Toast.makeText(this,
+                        "エクスポートしました", Toast.LENGTH_SHORT).show());
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "エクスポートに失敗しました", Toast.LENGTH_SHORT).show());
+            }
+        }).start();
+    }
+
     private void saveTabs() {
         if (prefs == null || tabs.isEmpty()) return;
         StringBuilder sb = new StringBuilder();
@@ -1117,6 +1542,16 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_IMPORT && resultCode == RESULT_OK
+                && data != null && data.getData() != null) {
+            importBookmarks(data.getData());
+            return;
+        }
+        if (requestCode == REQ_EXPORT && resultCode == RESULT_OK
+                && data != null && data.getData() != null) {
+            writeExport(data.getData());
+            return;
+        }
         if (requestCode == REQ_FILE && fileCallback != null) {
             Uri[] result = null;
             if (resultCode == RESULT_OK && data != null) {
@@ -1147,6 +1582,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (prefs != null && prefs.getBoolean("clearOnExit", false)) clearBrowsingData();
         for (WebView w : tabs) w.destroy();
         super.onDestroy();
     }
