@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 16;
-    private static final String VERSION_NAME = "0.16";
+    private static final int VERSION_CODE = 17;
+    private static final String VERSION_NAME = "0.17";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -966,8 +966,14 @@ public class MainActivity extends Activity {
     private void loadHome(WebView web) {
         StringBuilder links = new StringBuilder();
         for (String[] sc : homeShortcuts()) {
+            String initial = sc[0].isEmpty() ? "?"
+                    : sc[0].substring(0, 1).toUpperCase();
             links.append("<a href='").append(sc[1].replace("'", "%27")).append("'>")
-                    .append(sc[0].replace("<", "&lt;")).append("</a>");
+                    .append("<span class='ico'>")
+                    .append(initial.replace("<", "&lt;"))
+                    .append("</span><span class='nm'>")
+                    .append(sc[0].replace("<", "&lt;"))
+                    .append("</span></a>");
         }
         String html = "<!doctype html><html lang='ja'><head><meta name='viewport' "
                 + "content='width=device-width,initial-scale=1'><style>"
@@ -977,13 +983,32 @@ public class MainActivity extends Activity {
                 + "h1{font-size:28px;margin:0 0 6px}p{color:#9ca3af;margin:0 0 28px}"
                 + "form{display:flex;gap:8px}input{flex:1;min-width:0;padding:16px;border:0;border-radius:28px;font-size:17px}"
                 + "button{padding:0 20px;border:0;border-radius:28px;background:#38bdf8;font-size:16px}"
-                + ".grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:26px}"
-                + "a{display:block;padding:20px 16px;background:#1f2937;color:#fff;text-decoration:none;border-radius:18px;font-size:17px}"
+                + ".grid{display:grid;grid-template-columns:repeat("
+                + prefs.getInt("homeColumns", isTablet ? 4 : 3)
+                + ",1fr);gap:14px;margin-top:26px}"
+                + "a{display:flex;flex-direction:column;align-items:center;gap:10px;"
+                + "padding:20px 8px;background:rgba(31,41,55,.85);color:#fff;"
+                + "text-decoration:none;border-radius:20px;font-size:15px}"
+                + ".ico{display:flex;align-items:center;justify-content:center;"
+                + "width:52px;height:52px;border-radius:50%;background:#374151;"
+                + "font-size:24px;font-weight:bold}"
+                + ".nm{max-width:100%;overflow:hidden;text-overflow:ellipsis;"
+                + "white-space:nowrap}"
+                + "#clock{font-size:44px;font-weight:bold;margin:0 0 4px}"
                 + ".stats{display:flex;gap:12px;margin:22px 0}"
                 + ".stat{flex:1;background:#1f2937;border-radius:18px;padding:16px;text-align:center}"
                 + ".stat b{display:block;font-size:26px;color:#fb923c}"
                 + ".stat span{color:#9ca3af;font-size:13px}"
-                + "</style></head><body><h1>"
+                + "</style></head><body>"
+                + (prefs.getBoolean("homeClock", true)
+                        ? "<div id='clock'></div>"
+                                + "<script>function tick(){var d=new Date();"
+                                + "document.getElementById('clock').textContent="
+                                + "d.getHours()+':'+String(d.getMinutes())"
+                                + ".padStart(2,'0')}tick();setInterval(tick,10000)"
+                                + "</script>"
+                        : "")
+                + "<h1>"
                 + prefs.getString("homeTitle", "片手ブラウザ")
                         .replace("<", "&lt;")
                 + "</h1><p>操作は全部、下にあります。</p>"
@@ -1070,7 +1095,8 @@ public class MainActivity extends Activity {
                 "アップデート確認",
                 "アップデート・リモート設定URL",
                 "バージョン情報",
-                "ホーム"
+                "ホーム",
+                "ホームカスタマイズ"
         };
         String[] menuIcons = {
                 "plus-lg", "arrow-counterclockwise", "bookmark-plus", "bookmarks",
@@ -1078,7 +1104,8 @@ public class MainActivity extends Activity {
                 "arrow-left-right", "display", "search", "book", "moon", "palette",
                 "shield-check", "slash-circle", "puzzle", "type", "globe",
                 "shield-slash", "lock", "activity", "trash", "clipboard", "share",
-                "window", "arrow-repeat", "gear", "info-circle", "house"};
+                "window", "arrow-repeat", "gear", "info-circle", "house",
+                "palette"};
         GridView grid = new GridView(this);
         grid.setNumColumns(isTablet ? 5 : 4);
         grid.setPadding(dp(12), dp(12), dp(12), dp(12));
@@ -1171,6 +1198,7 @@ public class MainActivity extends Activity {
             case 27: showUpdateSettings(); break;
             case 28: showVersion(); break;
             case 29: loadHome(currentWeb()); break;
+            case 30: showHomeCustomize(); break;
         }
     }
 
@@ -3035,6 +3063,10 @@ public class MainActivity extends Activity {
                         ? "検索バー: ON" : "検索バー: OFF",
                 "背景色を変更",
                 "タイトルを変更",
+                "ショートカット列数: " + prefs.getInt("homeColumns",
+                        isTablet ? 4 : 3) + "列",
+                prefs.getBoolean("homeClock", true)
+                        ? "時計表示: ON" : "時計表示: OFF",
                 "初期状態に戻す",
         };
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -3103,9 +3135,15 @@ public class MainActivity extends Activity {
                             break;
                         case 4: {
                             String[] colors = {"#111827", "#0f172a", "#1c1917",
-                                    "#052e16", "#2e1065", "#500724"};
+                                    "#052e16", "#2e1065", "#500724",
+                                    "linear-gradient(160deg,#0f172a,#312e81)",
+                                    "linear-gradient(160deg,#111827,#7c2d12)",
+                                    "linear-gradient(160deg,#022c22,#134e4a)"};
                             String[] names = {"ダークグレー", "ネイビー", "ブラウン",
-                                    "グリーン", "パープル", "ワイン"};
+                                    "グリーン", "パープル", "ワイン",
+                                    "グラデーション: 夜空",
+                                    "グラデーション: 夕焼け",
+                                    "グラデーション: 森"};
                             AlertDialog pick = new AlertDialog.Builder(this)
                                     .setTitle("背景色")
                                     .setItems(names, (dd, w) -> {
@@ -3135,10 +3173,26 @@ public class MainActivity extends Activity {
                             bottomize(edit);
                             break;
                         }
-                        case 6:
+                        case 6: {
+                            int cur = prefs.getInt("homeColumns",
+                                    isTablet ? 4 : 3);
+                            int next = cur >= 5 ? 2 : cur + 1;
+                            prefs.edit().putInt("homeColumns", next).apply();
+                            loadHome(currentWeb());
+                            showHomeCustomize();
+                            break;
+                        }
+                        case 7:
+                            prefs.edit().putBoolean("homeClock",
+                                    !prefs.getBoolean("homeClock", true)).apply();
+                            loadHome(currentWeb());
+                            showHomeCustomize();
+                            break;
+                        case 8:
                             prefs.edit().remove("homeShortcuts")
                                     .remove("homeBg").remove("homeTitle")
                                     .remove("homeStats").remove("homeSearch")
+                                    .remove("homeColumns").remove("homeClock")
                                     .apply();
                             loadHome(currentWeb());
                             break;
