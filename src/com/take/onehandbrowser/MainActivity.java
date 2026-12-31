@@ -13,6 +13,7 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.net.http.SslError;
@@ -89,8 +90,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 6;
-    private static final String VERSION_NAME = "0.6";
+    private static final int VERSION_CODE = 7;
+    private static final String VERSION_NAME = "0.7";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -237,9 +238,15 @@ public class MainActivity extends Activity {
             return true;
         });
         findBar.addView(findInput, new LinearLayout.LayoutParams(0, dp(44), 1f));
-        Button findPrev = navButton("↑", "前へ");
-        Button findNext = navButton("↓", "次へ");
-        Button findClose = navButton("✕", "閉じる");
+        Button findPrev = navButton("", "前へ");
+        Button findNext = navButton("", "次へ");
+        Button findClose = navButton("", "閉じる");
+        findPrev.setCompoundDrawables(
+                iconDrawable("arrow-up", Color.WHITE, 20), null, null, null);
+        findNext.setCompoundDrawables(
+                iconDrawable("arrow-down", Color.WHITE, 20), null, null, null);
+        findClose.setCompoundDrawables(
+                iconDrawable("x-lg", Color.WHITE, 18), null, null, null);
         findPrev.setOnClickListener(v -> currentWeb().findNext(false));
         findNext.setOnClickListener(v -> currentWeb().findNext(true));
         findClose.setOnClickListener(v -> {
@@ -264,13 +271,13 @@ public class MainActivity extends Activity {
         toolbarRow.setOrientation(LinearLayout.HORIZONTAL);
         toolbarRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        backBtn = navButton("‹", "戻る");
-        forwardBtn = navButton("›", "進む");
-        reloadBtn = navButton("↻", "再読み込み");
-        homeBtn = navButton("⌂", "ホーム");
-        shieldBtn = navButton("🦁", "Shields");
-        tabBtn = navButton("1", "タブ");
-        menuBtn = navButton("⋮", "メニュー");
+        backBtn = navButton("戻る", "戻る");
+        forwardBtn = navButton("進む", "進む");
+        reloadBtn = navButton("", "再読み込み");
+        homeBtn = navButton("ホーム", "ホーム");
+        shieldBtn = navButton("0", "Shields");
+        tabBtn = navButton("タブ", "タブ");
+        menuBtn = navButton("メニュー", "メニュー");
 
         address = new AutoCompleteTextView(this);
         address.setSingleLine(true);
@@ -339,6 +346,43 @@ public class MainActivity extends Activity {
         fullscreenContainer.setVisibility(View.GONE);
         addContentView(fullscreenContainer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private Drawable iconDrawable(String name, int color, int sizeDp) {
+        int id = getResources().getIdentifier("ic_" + name.replace('-', '_'),
+                "drawable", getPackageName());
+        if (id == 0) return null;
+        Drawable d = getDrawable(id);
+        if (d == null) return null;
+        d = d.mutate();
+        d.setTint(color);
+        d.setBounds(0, 0, dp(sizeDp), dp(sizeDp));
+        return d;
+    }
+
+    private void refreshIcons() {
+        int color = themeColors()[2];
+        boolean labels = prefs.getBoolean("buttonLabels", true);
+        int size = labels ? 22 : 26;
+        backBtn.setCompoundDrawables(null,
+                iconDrawable("chevron-left", color, size), null, null);
+        forwardBtn.setCompoundDrawables(null,
+                iconDrawable("chevron-right", color, size), null, null);
+        homeBtn.setCompoundDrawables(null,
+                iconDrawable("house", color, size), null, null);
+        tabBtn.setCompoundDrawables(null,
+                iconDrawable("layers", color, size), null, null);
+        menuBtn.setCompoundDrawables(null,
+                iconDrawable("three-dots-vertical", color, size), null, null);
+        reloadBtn.setCompoundDrawables(
+                iconDrawable("arrow-clockwise", color, 22), null, null, null);
+        shieldBtn.setCompoundDrawables(
+                iconDrawable("shield-check", Color.rgb(251, 146, 60), 22),
+                null, null, null);
+        shieldBtn.setCompoundDrawablePadding(dp(4));
+        for (Button b : new Button[]{backBtn, forwardBtn, homeBtn, tabBtn, menuBtn}) {
+            b.setCompoundDrawablePadding(dp(2));
+        }
     }
 
     private Button navButton(String text, String desc) {
@@ -717,19 +761,19 @@ public class MainActivity extends Activity {
         if (tabs.isEmpty() || address == null) return;
         WebView web = currentWeb();
         boolean labels = prefs.getBoolean("buttonLabels", true);
-        backBtn.setText(labels ? "‹\n戻る" : "‹");
-        forwardBtn.setText(labels ? "›\n進む" : "›");
-        reloadBtn.setText("↻");
-        tabBtn.setText(labels ? tabs.size() + "\nタブ" : String.valueOf(tabs.size()));
-        menuBtn.setText(labels ? "⋮\nメニュー" : "⋮");
-        homeBtn.setText(labels ? "⌂\nホーム" : "⌂");
-        shieldBtn.setText("🦁" + blockedCount.get());
+        backBtn.setText(labels ? "戻る" : "");
+        forwardBtn.setText(labels ? "進む" : "");
+        reloadBtn.setText("");
+        tabBtn.setText(labels ? tabs.size() + " タブ" : String.valueOf(tabs.size()));
+        menuBtn.setText(labels ? "メニュー" : "");
+        homeBtn.setText(labels ? "ホーム" : "");
+        shieldBtn.setText(String.valueOf(blockedCount.get()));
         shieldBtn.setTextSize(14);
-        int ts = labels ? 13 : (isTablet ? 24 : 21);
+        int ts = labels ? 12 : 15;
         backBtn.setTextSize(ts); forwardBtn.setTextSize(ts);
-        reloadBtn.setTextSize(isTablet ? 22 : 19);
         homeBtn.setTextSize(ts);
         tabBtn.setTextSize(ts); menuBtn.setTextSize(ts);
+        refreshIcons();
         backBtn.setAlpha(web.canGoBack() ? 1f : 0.35f);
         forwardBtn.setAlpha(web.canGoForward() ? 1f : 0.35f);
         refreshTabStrip();
@@ -741,7 +785,7 @@ public class MainActivity extends Activity {
             } else {
                 Uri uri = Uri.parse(url);
                 String host = uri.getHost();
-                String lock = url.startsWith("https://") ? "🔒 " : "";
+                String lock = "";
                 address.setText(host == null ? url : lock + host);
             }
         }
@@ -823,7 +867,7 @@ public class MainActivity extends Activity {
         holder[0] = new AlertDialog.Builder(this)
                 .setTitle("タブ（長押しで閉じる）")
                 .setView(list)
-                .setPositiveButton("＋ 新しいタブ", (d, w) -> newTab(HOME, true))
+                .setPositiveButton("新しいタブ", (d, w) -> newTab(HOME, true))
                 .setNeutralButton("閉じたタブを復元", (d, w) -> restoreClosedTab())
                 .setNegativeButton("キャンセル", null)
                 .show();
@@ -832,9 +876,9 @@ public class MainActivity extends Activity {
 
     private void showMenu() {
         String[] items = {
-                "＋ 新しいタブ",
+                "新しいタブ",
                 "閉じたタブを復元",
-                "☆ ブックマークに追加",
+                "ブックマークに追加",
                 "ブックマーク",
                 "履歴",
                 "ブックマークをインポート",
@@ -843,13 +887,13 @@ public class MainActivity extends Activity {
                 leftHanded ? "右手用配置にする" : "左手用配置にする",
                 desktopMode ? "スマホ表示に戻す" : "PC表示にする",
                 "ページ内検索",
-                "📖 リーダーモード",
+                "リーダーモード",
                 prefs.getBoolean("forceDark", false)
-                        ? "🌙 全ページダーク: ON" : "🌙 全ページダーク: OFF",
-                "🎨 UI設定",
-                "🛡 フィルタリスト更新",
-                "🚫 要素をブロック",
-                "🧩 拡張機能",
+                        ? "全ページダーク: ON" : "全ページダーク: OFF",
+                "UI設定",
+                "フィルタリスト更新",
+                "要素をブロック",
+                "拡張機能",
                 "文字サイズ",
                 "検索エンジン",
                 prefs.getBoolean("adblock", true) ? "広告ブロック: ON" : "広告ブロック: OFF",
@@ -864,6 +908,13 @@ public class MainActivity extends Activity {
                 "バージョン情報",
                 "ホーム"
         };
+        String[] menuIcons = {
+                "plus-lg", "arrow-counterclockwise", "bookmark-plus", "bookmarks",
+                "clock-history", "download", "upload", "chevron-bar-down",
+                "arrow-left-right", "display", "search", "book", "moon", "palette",
+                "shield-check", "slash-circle", "puzzle", "type", "globe",
+                "shield-slash", "lock", "activity", "trash", "clipboard", "share",
+                "window", "arrow-repeat", "gear", "info-circle", "house"};
         GridView grid = new GridView(this);
         grid.setNumColumns(isTablet ? 5 : 4);
         grid.setPadding(dp(12), dp(12), dp(12), dp(12));
@@ -875,11 +926,12 @@ public class MainActivity extends Activity {
             @Override public View getView(int pos, View convert, ViewGroup parent) {
                 TextView tv = convert instanceof TextView ? (TextView) convert
                         : new TextView(MainActivity.this);
-                String item = items[pos];
-                int sp = item.indexOf(' ');
-                String icon = sp > 0 && sp <= 3 ? item.substring(0, sp) : "・";
-                String label = sp > 0 && sp <= 3 ? item.substring(sp + 1) : item;
-                tv.setText(icon + "\n" + label);
+                tv.setText(items[pos]);
+                if (pos < menuIcons.length) {
+                    tv.setCompoundDrawables(null,
+                            iconDrawable(menuIcons[pos], colors[2], 26), null, null);
+                    tv.setCompoundDrawablePadding(dp(8));
+                }
                 tv.setTextColor(colors[2]);
                 tv.setTextSize(12);
                 tv.setGravity(Gravity.CENTER);
@@ -1737,6 +1789,7 @@ public class MainActivity extends Activity {
         bg.setColor(c[1]);
         bg.setCornerRadius(dp(24));
         address.setBackground(bg);
+        if (backBtn != null) refreshIcons();
         refreshTabStrip();
     }
 
@@ -2048,11 +2101,11 @@ public class MainActivity extends Activity {
         boolean[] defaults = {true, true, false, true, true, false};
         String[] items = new String[labels.length];
         for (int i = 0; i < labels.length; i++) {
-            items[i] = (prefs.getBoolean(keys[i], defaults[i]) ? "🟢 " : "⚪ ")
+            items[i] = (prefs.getBoolean(keys[i], defaults[i]) ? "● " : "○ ")
                     + labels[i];
         }
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("🦁 Shields" + (host == null || host.isEmpty() ? "" : " — " + host)
+                .setTitle("Shields" + (host == null || host.isEmpty() ? "" : " — " + host)
                         + "\nブロック済み: " + blockedCount.get() + "件")
                 .setItems(items, (d, which) -> {
                     prefs.edit().putBoolean(keys[which],
@@ -2201,16 +2254,16 @@ public class MainActivity extends Activity {
         JSONArray arr = loadExtensions();
         List<String> items = new ArrayList<>();
         items.add("＋ URLからインストール");
-        items.add("⭐ おすすめ拡張機能");
+        items.add("おすすめ拡張機能");
         for (int i = 0; i < arr.length(); i++) {
             JSONObject e = arr.optJSONObject(i);
             if (e != null) {
-                items.add((e.optBoolean("enabled", true) ? "🟢 " : "⚪ ")
+                items.add((e.optBoolean("enabled", true) ? "● " : "○ ")
                         + e.optString("name"));
             }
         }
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("🧩 拡張機能（タップ: ON/OFF、長押し相当は削除確認）")
+                .setTitle("拡張機能")
                 .setItems(items.toArray(new String[0]), (d, which) -> {
                     if (which == 0) {
                         EditText input = new EditText(this);
@@ -2276,7 +2329,7 @@ public class MainActivity extends Activity {
                 }
                 runOnUiThread(() -> {
                     AlertDialog dialog = new AlertDialog.Builder(this)
-                            .setTitle("⭐ おすすめ拡張機能")
+                            .setTitle("おすすめ拡張機能")
                             .setItems(names, (d, which) -> {
                                 JSONObject e = list.optJSONObject(which);
                                 if (e != null) {
