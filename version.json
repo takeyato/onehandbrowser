@@ -1,1 +1,1 @@
-{"versionCode": 5, "versionName": "0.5", "apkUrl": "https://github.com/takeyato/onehandbrowser/releases/download/v0.5/OneHandBrowser_v0.5.apk", "notes": "・ダークモード＋リーダーモード追加\n・uBlock系フィルタリストで広告ブロック強化、要素ブロック\n・UIテーマ（ダーク/ライト/セピア）とボタンラベル"}
+{"versionCode": 6, "versionName": "0.6", "apkUrl": "https://github.com/takeyato/onehandbrowser/releases/download/v0.6/OneHandBrowser_v0.6.apk", "notes": "・拡張機能（ユーザースクリプト）インストール対応\n・Brave風UI（下部2段バー、Shields、グリッドメニュー）"}
