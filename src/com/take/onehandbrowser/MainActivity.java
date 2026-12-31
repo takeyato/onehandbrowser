@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 15;
-    private static final String VERSION_NAME = "0.15";
+    private static final int VERSION_CODE = 16;
+    private static final String VERSION_NAME = "0.16";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -1150,6 +1150,7 @@ public class MainActivity extends Activity {
             case 13: showUiSettings(); break;
             case 14: updateFilterLists(true); break;
             case 15: showElementBlockMenu(); break;
+            case 16: showExtensions(); break;
             case 17: chooseTextZoom(); break;
             case 18: chooseSearchEngine(); break;
             case 19: {
