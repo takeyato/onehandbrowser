@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 9;
-    private static final String VERSION_NAME = "0.9";
+    private static final int VERSION_CODE = 10;
+    private static final String VERSION_NAME = "0.10";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -1076,7 +1076,7 @@ public class MainActivity extends Activity {
             }
             case 13: showUiSettings(); break;
             case 14: updateFilterLists(true); break;
-            case 15: startElementPicker(); break;
+            case 15: showElementBlockMenu(); break;
             case 17: chooseTextZoom(); break;
             case 18: chooseSearchEngine(); break;
             case 19: {
@@ -2364,23 +2364,110 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void showElementBlockMenu() {
+        String url = currentWeb().getUrl();
+        String host = url == null ? "" : Uri.parse(url).getHost();
+        String hidden = host == null ? "" : prefs.getString("hidden_" + host, "");
+        int count = hidden == null || hidden.isEmpty()
+                ? 0 : hidden.split(",").length;
+        String[] items = {
+                "要素を選んでブロック",
+                "このサイトのブロック済み要素（" + count + "件）",
+                "このサイトのブロックを全解除",
+        };
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("要素をブロック" + (host == null ? "" : " — " + host))
+                .setItems(items, (d, which) -> {
+                    if (which == 0) {
+                        startElementPicker();
+                    } else if (which == 1) {
+                        if (count == 0) {
+                            Toast.makeText(this, "ブロック済み要素はありません",
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        String[] selectors = hidden.split(",");
+                        AlertDialog list = new AlertDialog.Builder(this)
+                                .setTitle("タップで解除")
+                                .setItems(selectors, (dd, w) -> {
+                                    List<String> next = new ArrayList<>();
+                                    for (int i = 0; i < selectors.length; i++) {
+                                        if (i != w) next.add(selectors[i]);
+                                    }
+                                    prefs.edit().putString("hidden_" + host,
+                                            String.join(",", next)).apply();
+                                    currentWeb().reload();
+                                })
+                                .setNegativeButton("閉じる", null)
+                                .show();
+                        bottomize(list);
+                    } else {
+                        prefs.edit().remove("hidden_" + host).apply();
+                        Toast.makeText(this, "全解除しました",
+                                Toast.LENGTH_SHORT).show();
+                        currentWeb().reload();
+                    }
+                })
+                .setNegativeButton("閉じる", null)
+                .show();
+        bottomize(dialog);
+    }
+
     private void startElementPicker() {
-        Toast.makeText(this, "ブロックしたい要素をタップしてください",
+        Toast.makeText(this, "消したい広告要素をタップしてください",
                 Toast.LENGTH_LONG).show();
         currentWeb().addJavascriptInterface(new PickerBridge(), "AndroidPicker");
         String script = "(function(){"
+                + "if(window.__ohbPicker)return;window.__ohbPicker=true;"
+                + "var target=null;"
+                + "var hl=document.createElement('div');"
+                + "hl.style.cssText='position:fixed;z-index:2147483646;pointer-events:none;"
+                + "border:3px solid #f97316;background:rgba(249,115,22,.25);display:none';"
+                + "document.body.appendChild(hl);"
+                + "var bar=document.createElement('div');"
+                + "bar.style.cssText='position:fixed;left:0;right:0;bottom:0;"
+                + "z-index:2147483647;display:none;gap:8px;padding:12px;"
+                + "background:rgba(17,24,39,.97)';"
+                + "bar.innerHTML=\"<button id='__ohbBlock' style='flex:2;padding:16px;"
+                + "border:0;border-radius:14px;background:#f97316;color:#fff;"
+                + "font-size:17px'>この要素をブロック</button>\""
+                + "+\"<button id='__ohbParent' style='flex:1;padding:16px;border:0;"
+                + "border-radius:14px;background:#374151;color:#fff;"
+                + "font-size:16px'>範囲を広げる</button>\""
+                + "+\"<button id='__ohbCancel' style='flex:1;padding:16px;border:0;"
+                + "border-radius:14px;background:#1f2937;color:#fff;"
+                + "font-size:16px'>キャンセル</button>\";"
+                + "document.body.appendChild(bar);"
+                + "function highlight(e){target=e;var r=e.getBoundingClientRect();"
+                + "hl.style.display='block';hl.style.left=r.left+'px';"
+                + "hl.style.top=r.top+'px';hl.style.width=r.width+'px';"
+                + "hl.style.height=r.height+'px';bar.style.display='flex';}"
                 + "function sel(e){if(e.id)return '#'+CSS.escape(e.id);"
-                + "var parts=[];while(e&&e.nodeType===1&&parts.length<4){"
+                + "var parts=[];while(e&&e.nodeType===1&&parts.length<5){"
                 + "var part=e.tagName.toLowerCase();"
                 + "if(e.className&&typeof e.className==='string'){"
-                + "var cls=e.className.trim().split(/\\s+/).filter(Boolean).slice(0,2);"
-                + "if(cls.length)part+='.'+cls.map(function(c){return CSS.escape(c)}).join('.');}"
+                + "var cls=e.className.trim().split(/\\s+/).filter(Boolean).slice(0,3);"
+                + "if(cls.length)part+='.'+cls.map(function(c){"
+                + "return CSS.escape(c)}).join('.');}"
                 + "parts.unshift(part);e=e.parentElement;}"
                 + "return parts.join(' > ');}"
-                + "document.addEventListener('click',function(ev){"
+                + "function cleanup(){hl.remove();bar.remove();"
+                + "document.removeEventListener('click',onClick,true);"
+                + "window.__ohbPicker=false;}"
+                + "function onClick(ev){"
+                + "if(bar.contains(ev.target))return;"
                 + "ev.preventDefault();ev.stopPropagation();"
-                + "AndroidPicker.onElementPicked(sel(ev.target));"
-                + "},{capture:true,once:true});"
+                + "highlight(ev.target);}"
+                + "document.addEventListener('click',onClick,true);"
+                + "document.getElementById('__ohbBlock').onclick=function(){"
+                + "if(!target)return;var s=sel(target);cleanup();"
+                + "AndroidPicker.onElementPicked(s);};"
+                + "document.getElementById('__ohbParent').onclick=function(){"
+                + "if(target&&target.parentElement"
+                + "&&target.parentElement!==document.body)"
+                + "highlight(target.parentElement);};"
+                + "document.getElementById('__ohbCancel').onclick=function(){"
+                + "cleanup();};"
                 + "})()";
         currentWeb().evaluateJavascript(script, null);
     }
@@ -2397,15 +2484,20 @@ public class MainActivity extends Activity {
                 "外部スクリプト/フレーム遮断", "追跡パラメータ除去",
                 "HTTPS優先", "全ページダーク"};
         boolean[] defaults = {true, true, false, true, true, false};
-        String[] items = new String[labels.length];
+        String[] items = new String[labels.length + 1];
         for (int i = 0; i < labels.length; i++) {
             items[i] = (prefs.getBoolean(keys[i], defaults[i]) ? "● " : "○ ")
                     + labels[i];
         }
+        items[labels.length] = "要素を選んでブロック";
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Shields" + (host == null || host.isEmpty() ? "" : " — " + host)
                         + "\nブロック済み: " + blockedCount.get() + "件")
                 .setItems(items, (d, which) -> {
+                    if (which == labels.length) {
+                        startElementPicker();
+                        return;
+                    }
                     prefs.edit().putBoolean(keys[which],
                             !prefs.getBoolean(keys[which], defaults[which])).apply();
                     currentWeb().reload();
