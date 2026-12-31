@@ -1,1 +1,1 @@
-{"versionCode": 4, "versionName": "0.4", "apkUrl": "https://github.com/takeyato/onehandbrowser/releases/download/v0.4/OneHandBrowser_v0.4.apk", "notes": "・プライバシー強化（トラッキング防止、Cookie遮断、追跡パラメータ除去、HTTPS優先）\n・タブレット向け下部タブバーと大きなボタン\n・Firefox/Chromeブックマークのインポート/エクスポート"}
+{"versionCode": 5, "versionName": "0.5", "apkUrl": "https://github.com/takeyato/onehandbrowser/releases/download/v0.5/OneHandBrowser_v0.5.apk", "notes": "・ダークモード＋リーダーモード追加\n・uBlock系フィルタリストで広告ブロック強化、要素ブロック\n・UIテーマ（ダーク/ライト/セピア）とボタンラベル"}
