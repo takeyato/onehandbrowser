@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 18;
-    private static final String VERSION_NAME = "0.18";
+    private static final int VERSION_CODE = 19;
+    private static final String VERSION_NAME = "0.19";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -1488,7 +1488,10 @@ public class MainActivity extends Activity {
         if (manual) Toast.makeText(this, "アップデートを確認中…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
-                JSONObject o = new JSONObject(fetchText(url.trim()));
+                String fetchUrl = url.trim()
+                        + (url.contains("?") ? "&" : "?")
+                        + "t=" + System.currentTimeMillis();
+                JSONObject o = new JSONObject(fetchText(fetchUrl));
                 int code = o.optInt("versionCode", 0);
                 String name = o.optString("versionName", "");
                 String apkUrl = o.optString("apkUrl", "");
@@ -1510,7 +1513,7 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception e) {
                 if (manual) runOnUiThread(() -> Toast.makeText(this,
-                        "アップデート確認に失敗しました。URLを確認してください",
+                        "アップデート確認に失敗しました: " + e.getMessage(),
                         Toast.LENGTH_SHORT).show());
             }
         }).start();
