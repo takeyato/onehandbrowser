@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 17;
-    private static final String VERSION_NAME = "0.17";
+    private static final int VERSION_CODE = 18;
+    private static final String VERSION_NAME = "0.18";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -103,7 +103,7 @@ public class MainActivity extends Activity {
     private LinearLayout bottomBar;
     private AutoCompleteTextView address;
     private Button backBtn, forwardBtn, reloadBtn, tabBtn, menuBtn;
-    private Button homeBtn, shieldBtn;
+    private Button homeBtn, shieldBtn, storeInstallBtn;
     private LinearLayout addressRow, toolbarRow;
     private ProgressBar progress;
     private SharedPreferences prefs;
@@ -322,6 +322,24 @@ public class MainActivity extends Activity {
         findBar.addView(findClose, new LinearLayout.LayoutParams(dp(48), dp(48)));
         root.addView(findBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        storeInstallBtn = new Button(this);
+        storeInstallBtn.setText("この拡張機能をインストール");
+        storeInstallBtn.setTextSize(17);
+        storeInstallBtn.setTextColor(Color.WHITE);
+        storeInstallBtn.setAllCaps(false);
+        GradientDrawable storeBg = new GradientDrawable();
+        storeBg.setColor(Color.rgb(249, 115, 22));
+        storeBg.setCornerRadius(dp(16));
+        storeInstallBtn.setBackground(storeBg);
+        storeInstallBtn.setVisibility(View.GONE);
+        storeInstallBtn.setOnClickListener(v -> {
+            if (fullUrl != null) installCrxFromStore(fullUrl);
+        });
+        LinearLayout.LayoutParams storeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+        storeLp.setMargins(dp(12), dp(6), dp(12), dp(6));
+        root.addView(storeInstallBtn, storeLp);
 
         bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
@@ -895,6 +913,10 @@ public class MainActivity extends Activity {
         refreshTabStrip();
         String url = web.getUrl();
         fullUrl = url == null ? "" : url;
+        if (storeInstallBtn != null) {
+            boolean storePage = fullUrl.contains("chromewebstore.google.com/detail/");
+            storeInstallBtn.setVisibility(storePage ? View.VISIBLE : View.GONE);
+        }
         if (!address.hasFocus()) {
             if (url == null || HOME.equals(url)) {
                 address.setText("");
