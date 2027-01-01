@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 25;
-    private static final String VERSION_NAME = "0.25";
+    private static final int VERSION_CODE = 26;
+    private static final String VERSION_NAME = "0.26";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -318,9 +318,9 @@ public class MainActivity extends Activity {
             findBar.setVisibility(View.GONE);
             hideKeyboard();
         });
-        findBar.addView(findPrev, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        findBar.addView(findNext, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        findBar.addView(findClose, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        findBar.addView(findPrev, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        findBar.addView(findNext, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        findBar.addView(findClose, new LinearLayout.LayoutParams(dp(42), dp(42)));
         root.addView(findBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -338,7 +338,7 @@ public class MainActivity extends Activity {
             if (fullUrl != null) installCrxFromStore(fullUrl);
         });
         LinearLayout.LayoutParams storeLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         storeLp.setMargins(dp(12), dp(6), dp(12), dp(6));
         root.addView(storeInstallBtn, storeLp);
 
@@ -523,7 +523,7 @@ public class MainActivity extends Activity {
 
     private WebView createWebView() {
         WebView web = new WebView(this);
-        web.addJavascriptInterface(new HomeBridge(), "HomeBridge");
+        web.addJavascriptInterface(new HomeBridge(web), "HomeBridge");
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setVerticalScrollBarEnabled(true);
         web.setScrollbarFadingEnabled(true);
@@ -1181,7 +1181,7 @@ public class MainActivity extends Activity {
                 .setTitle("タブ（" + tabs.size() + "）")
                 .setView(list)
                 .setPositiveButton("新しいタブ", (d, w) -> newTab(HOME, true))
-                .setNeutralButton("閉じたタブを復元", (d, w) -> restoreClosedTab())
+                .setNeutralButton("タブを復元", (d, w) -> restoreClosedTab())
                 .setNegativeButton("キャンセル", null)
                 .show();
         bottomize(holder[0]);
@@ -1194,9 +1194,9 @@ public class MainActivity extends Activity {
                 "ブックマークに追加",
                 "ブックマーク",
                 "履歴",
-                "ブックマークをインポート",
-                "ブックマークをエクスポート",
-                lowered ? "画面を元に戻す" : "画面を下げて片手操作",
+                "インポート",
+                "エクスポート",
+                lowered ? "画面を元に戻す" : "画面を下げる",
                 leftHanded ? "右手用配置にする" : "左手用配置にする",
                 desktopMode ? "スマホ表示に戻す" : "PC表示にする",
                 "ページ内検索",
@@ -1215,9 +1215,9 @@ public class MainActivity extends Activity {
                 "データを削除",
                 "URLをコピー",
                 "共有",
-                "既定のブラウザにする",
+                "既定ブラウザ",
                 "アップデート確認",
-                "アップデート・リモート設定URL",
+                "更新設定URL",
                 "バージョン情報",
                 "ホーム",
                 "ホームカスタマイズ"
@@ -1756,9 +1756,11 @@ public class MainActivity extends Activity {
     private void bottomize(AlertDialog dialog) {
         Window w = dialog.getWindow();
         if (w != null) {
-            w.setGravity(Gravity.BOTTOM);
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM
+                    | (leftHanded ? Gravity.LEFT : Gravity.RIGHT));
+            int screenW = getResources().getDisplayMetrics().widthPixels;
+            int width = Math.min(dp(560), (int) (screenW * 0.94));
+            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
     }
 
@@ -1805,7 +1807,7 @@ public class MainActivity extends Activity {
         plus.setTextSize(20);
         plus.setOnClickListener(v -> newTab(HOME, true));
         if (leftHanded) {
-            tabStrip.addView(plus, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            tabStrip.addView(plus, new LinearLayout.LayoutParams(dp(42), dp(42)));
         }
         int chipWidth = dp(180);
         for (int i = 0; i < tabs.size(); i++) {
@@ -1836,7 +1838,7 @@ public class MainActivity extends Activity {
             label.setText(title);
             label.setTextSize(13);
             label.setSingleLine(false);
-            label.setMaxLines(3);
+            label.setMaxLines(2);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             label.setTextColor(i == current ? Color.WHITE
                     : Color.rgb(209, 213, 219));
@@ -1858,7 +1860,7 @@ public class MainActivity extends Activity {
             tabStrip.addView(chip, lp);
         }
         if (!leftHanded) {
-            tabStrip.addView(plus, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            tabStrip.addView(plus, new LinearLayout.LayoutParams(dp(42), dp(42)));
         }
     }
 
@@ -3343,8 +3345,12 @@ public class MainActivity extends Activity {
 
 
     public class HomeBridge {
+        private final WebView owner;
+
+        HomeBridge(WebView owner) { this.owner = owner; }
+
         private boolean onHome() {
-            String u = currentWeb().getUrl();
+            String u = owner.getUrl();
             return u == null || HOME.equals(u);
         }
 
@@ -3353,7 +3359,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (!onHome()) return;
                 homeEditMode = on;
-                loadHome(currentWeb());
+                loadHome(owner);
             });
         }
 
@@ -3365,7 +3371,7 @@ public class MainActivity extends Activity {
                 if (index >= 0 && index < list.size()) {
                     list.remove(index);
                     saveHomeShortcuts(list);
-                    loadHome(currentWeb());
+                    loadHome(owner);
                 }
             });
         }
@@ -3393,7 +3399,7 @@ public class MainActivity extends Activity {
                             List<String[]> list = new ArrayList<>(homeShortcuts());
                             list.add(new String[]{n, u});
                             saveHomeShortcuts(list);
-                            loadHome(currentWeb());
+                            loadHome(owner);
                         })
                         .setNegativeButton("キャンセル", null)
                         .show();
@@ -3417,7 +3423,7 @@ public class MainActivity extends Activity {
                 }
                 prefs.edit().putString("homeBg",
                         colors[(idx + 1) % colors.length]).apply();
-                loadHome(currentWeb());
+                loadHome(owner);
             });
         }
 
@@ -3427,7 +3433,7 @@ public class MainActivity extends Activity {
                 if (!onHome()) return;
                 int cur = prefs.getInt("homeColumns", isTablet ? 4 : 3);
                 prefs.edit().putInt("homeColumns", cur >= 5 ? 2 : cur + 1).apply();
-                loadHome(currentWeb());
+                loadHome(owner);
             });
         }
 
@@ -3437,7 +3443,7 @@ public class MainActivity extends Activity {
                 if (!onHome()) return;
                 prefs.edit().putBoolean("homeClock",
                         !prefs.getBoolean("homeClock", true)).apply();
-                loadHome(currentWeb());
+                loadHome(owner);
             });
         }
 
@@ -3447,7 +3453,7 @@ public class MainActivity extends Activity {
                 if (!onHome()) return;
                 prefs.edit().putBoolean("homeStats",
                         !prefs.getBoolean("homeStats", true)).apply();
-                loadHome(currentWeb());
+                loadHome(owner);
             });
         }
 
@@ -3457,7 +3463,7 @@ public class MainActivity extends Activity {
                 if (!onHome()) return;
                 prefs.edit().putBoolean("homeSearch",
                         !prefs.getBoolean("homeSearch", true)).apply();
-                loadHome(currentWeb());
+                loadHome(owner);
             });
         }
 
@@ -3473,7 +3479,7 @@ public class MainActivity extends Activity {
                         .setPositiveButton("保存", (dd, w) -> {
                             prefs.edit().putString("homeTitle",
                                     input.getText().toString().trim()).apply();
-                            loadHome(currentWeb());
+                            loadHome(owner);
                         })
                         .setNegativeButton("キャンセル", null)
                         .show();
