@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 27;
-    private static final String VERSION_NAME = "0.27";
+    private static final int VERSION_CODE = 28;
+    private static final String VERSION_NAME = "0.28";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -188,6 +188,8 @@ public class MainActivity extends Activity {
     private final Map<WebView, Bitmap> favicons = new IdentityHashMap<>();
     private final List<WebView> tabBackStack = new ArrayList<>();
     private boolean homeEditMode = false;
+    private final java.util.Map<WebView, String> homeReturnUrl =
+            new java.util.HashMap<>();
     private LinearLayout findBar;
     private EditText findInput;
     private String searchTemplate = "https://duckduckgo.com/?q=%s";
@@ -377,7 +379,7 @@ public class MainActivity extends Activity {
         address.setSelectAllOnFocus(true);
         address.setThreshold(1);
         address.setDropDownHeight(dp(240));
-        address.setDropDownVerticalOffset(-dp(292));
+        address.setDropDownVerticalOffset(-dp(252));
         refreshSuggestions();
         address.setOnItemClickListener((parent, view, pos, id) -> {
             String sel = String.valueOf(parent.getItemAtPosition(pos));
@@ -406,7 +408,17 @@ public class MainActivity extends Activity {
             return false;
         });
 
-        backBtn.setOnClickListener(v -> { if (currentWeb().canGoBack()) currentWeb().goBack(); });
+        backBtn.setOnClickListener(v -> {
+            String u = currentWeb().getUrl();
+            if (HOME.equals(u)) {
+                String ret = homeReturnUrl.remove(currentWeb());
+                if (ret != null && !HOME.equals(ret)) {
+                    currentWeb().loadUrl(ret);
+                    return;
+                }
+            }
+            if (currentWeb().canGoBack()) currentWeb().goBack();
+        });
         backBtn.setOnLongClickListener(v -> { showList("履歴", loadEntries("history")); return true; });
         forwardBtn.setOnClickListener(v -> { if (currentWeb().canGoForward()) currentWeb().goForward(); });
         reloadBtn.setOnClickListener(v -> {
@@ -417,7 +429,13 @@ public class MainActivity extends Activity {
         tabBtn.setOnClickListener(v -> showTabs());
         tabBtn.setOnLongClickListener(v -> { newTab(HOME, true); return true; });
         tabBtn.setOnTouchListener(new SwipeTabs());
-        homeBtn.setOnClickListener(v -> loadHome(currentWeb()));
+        homeBtn.setOnClickListener(v -> {
+            String u = currentWeb().getUrl();
+            if (u != null && !HOME.equals(u)) {
+                homeReturnUrl.put(currentWeb(), u);
+            }
+            loadHome(currentWeb());
+        });
         homeBtn.setOnLongClickListener(v -> { showHomeCustomize(); return true; });
         shieldBtn.setOnClickListener(v -> showShields());
         menuBtn.setOnClickListener(v -> showMenu());
@@ -999,6 +1017,12 @@ public class MainActivity extends Activity {
                 links.append("<button class='del' onclick='HomeBridge")
                         .append(".deleteShortcut(").append(i)
                         .append(")'>✕</button>");
+                links.append("<button class='mv mvL' onclick='HomeBridge")
+                        .append(".moveShortcut(").append(i)
+                        .append(",-1)'>◀</button>");
+                links.append("<button class='mv mvR' onclick='HomeBridge")
+                        .append(".moveShortcut(").append(i)
+                        .append(",1)'>▶</button>");
             }
             String host = Uri.parse(sc[1]).getHost();
             String fav = host == null ? "" : "https://" + host + "/favicon.ico";
@@ -1045,6 +1069,10 @@ public class MainActivity extends Activity {
                 + ".ico{position:relative;overflow:hidden}"
                 + ".fav{position:absolute;inset:0;width:100%;height:100%;"
                 + "object-fit:contain;background:#fff;border-radius:50%}"
+                + ".mv{position:absolute;bottom:-6px;z-index:2;width:32px;"
+                + "height:32px;border:0;border-radius:50%;background:#374151;"
+                + "color:#fff;font-size:13px;padding:0}"
+                + ".mvL{left:-4px}.mvR{right:-4px}"
                 + ".del{position:absolute;top:-8px;right:-4px;z-index:2;"
                 + "width:34px;height:34px;border:0;border-radius:50%;"
                 + "background:#dc2626;color:#fff;font-size:16px;padding:0}"
@@ -3412,6 +3440,23 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void moveShortcut(int index, int dir) {
+            runOnUiThread(() -> {
+                if (!onHome()) return;
+                List<String[]> list = new ArrayList<>(homeShortcuts());
+                int target = index + dir;
+                if (index >= 0 && index < list.size()
+                        && target >= 0 && target < list.size()) {
+                    String[] tmp = list.get(index);
+                    list.set(index, list.get(target));
+                    list.set(target, tmp);
+                    saveHomeShortcuts(list);
+                    loadHome(owner);
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void addShortcut() {
             runOnUiThread(() -> {
                 if (!onHome()) return;
@@ -3597,9 +3642,19 @@ public class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (customView != null) { exitFullscreen(); return; }
-        if (!tabs.isEmpty() && currentWeb().canGoBack()) {
-            currentWeb().goBack();
-            return;
+        if (!tabs.isEmpty()) {
+            String u = currentWeb().getUrl();
+            if (HOME.equals(u)) {
+                String ret = homeReturnUrl.remove(currentWeb());
+                if (ret != null && !HOME.equals(ret)) {
+                    currentWeb().loadUrl(ret);
+                    return;
+                }
+            }
+            if (currentWeb().canGoBack()) {
+                currentWeb().goBack();
+                return;
+            }
         }
         // 新しく開いたタブで戻る → そのタブを閉じて前のタブへ
         while (!tabBackStack.isEmpty()) {
