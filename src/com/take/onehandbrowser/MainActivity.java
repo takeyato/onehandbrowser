@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 21;
-    private static final String VERSION_NAME = "0.21";
+    private static final int VERSION_CODE = 22;
+    private static final String VERSION_NAME = "0.22";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -187,6 +187,7 @@ public class MainActivity extends Activity {
             new java.util.HashMap<>();
     private final Map<WebView, Bitmap> favicons = new IdentityHashMap<>();
     private final List<WebView> tabBackStack = new ArrayList<>();
+    private boolean homeEditMode = false;
     private LinearLayout findBar;
     private EditText findInput;
     private String searchTemplate = "https://duckduckgo.com/?q=%s";
@@ -522,6 +523,7 @@ public class MainActivity extends Activity {
 
     private WebView createWebView() {
         WebView web = new WebView(this);
+        web.addJavascriptInterface(new HomeBridge(), "HomeBridge");
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setVerticalScrollBarEnabled(true);
         web.setScrollbarFadingEnabled(true);
@@ -987,15 +989,31 @@ public class MainActivity extends Activity {
 
     private void loadHome(WebView web) {
         StringBuilder links = new StringBuilder();
-        for (String[] sc : homeShortcuts()) {
+        List<String[]> scList = homeShortcuts();
+        for (int i = 0; i < scList.size(); i++) {
+            String[] sc = scList.get(i);
             String initial = sc[0].isEmpty() ? "?"
                     : sc[0].substring(0, 1).toUpperCase();
-            links.append("<a href='").append(sc[1].replace("'", "%27")).append("'>")
+            links.append("<div class='tile'>");
+            if (homeEditMode) {
+                links.append("<button class='del' onclick='HomeBridge")
+                        .append(".deleteShortcut(").append(i)
+                        .append(")'>✕</button>");
+            }
+            links.append("<a href='")
+                    .append(homeEditMode ? "#" : sc[1].replace("'", "%27"))
+                    .append("'>")
                     .append("<span class='ico'>")
                     .append(initial.replace("<", "&lt;"))
                     .append("</span><span class='nm'>")
                     .append(sc[0].replace("<", "&lt;"))
-                    .append("</span></a>");
+                    .append("</span></a></div>");
+        }
+        if (homeEditMode) {
+            links.append("<div class='tile'><a href='#' ")
+                    .append("onclick='HomeBridge.addShortcut();return false'>")
+                    .append("<span class='ico'>＋</span>")
+                    .append("<span class='nm'>追加</span></a></div>");
         }
         String html = "<!doctype html><html lang='ja'><head><meta name='viewport' "
                 + "content='width=device-width,initial-scale=1'><style>"
@@ -1017,6 +1035,16 @@ public class MainActivity extends Activity {
                 + ".nm{max-width:100%;overflow:hidden;text-overflow:ellipsis;"
                 + "white-space:nowrap}"
                 + "#clock{font-size:44px;font-weight:bold;margin:0 0 4px}"
+                + ".tile{position:relative}"
+                + ".del{position:absolute;top:-8px;right:-4px;z-index:2;"
+                + "width:34px;height:34px;border:0;border-radius:50%;"
+                + "background:#dc2626;color:#fff;font-size:16px;padding:0}"
+                + ".editbar{display:flex;flex-wrap:wrap;gap:8px;margin:24px 0}"
+                + ".editbar button{flex:1 1 30%;padding:14px 6px;border:0;"
+                + "border-radius:14px;background:#1f2937;color:#fff;font-size:15px}"
+                + ".customize{display:block;width:100%;margin-top:28px;"
+                + "padding:16px;border:0;border-radius:16px;background:#1f2937;"
+                + "color:#fff;font-size:16px}"
                 + ".stats{display:flex;gap:12px;margin:22px 0}"
                 + ".stat{flex:1;background:#1f2937;border-radius:18px;padding:16px;text-align:center}"
                 + ".stat b{display:block;font-size:26px;color:#fb923c}"
@@ -1048,7 +1076,22 @@ public class MainActivity extends Activity {
                         : "")
                 + "<div class='grid'>"
                 + links.toString()
-                + "</div></body></html>";
+                + "</div>"
+                + (homeEditMode
+                        ? "<div class='editbar'>"
+                                + "<button onclick='HomeBridge.cycleBg()'>背景色</button>"
+                                + "<button onclick='HomeBridge.cycleColumns()'>列数</button>"
+                                + "<button onclick='HomeBridge.toggleClock()'>時計</button>"
+                                + "<button onclick='HomeBridge.toggleStats()'>統計</button>"
+                                + "<button onclick='HomeBridge.toggleSearch()'>検索バー</button>"
+                                + "<button onclick='HomeBridge.editTitle()'>タイトル</button>"
+                                + "</div>"
+                                + "<button class='customize' "
+                                + "onclick='HomeBridge.setEditMode(false)'>完了</button>"
+                        : "<button class='customize' "
+                                + "onclick='HomeBridge.setEditMode(true)'>"
+                                + "ホームをカスタマイズ</button>")
+                + "</body></html>";
         web.loadDataWithBaseURL(HOME, html, "text/html", "UTF-8", HOME);
     }
 
@@ -3276,6 +3319,147 @@ public class MainActivity extends Activity {
                 .setNegativeButton("閉じる", null)
                 .show();
         bottomize(dialog);
+    }
+
+
+    public class HomeBridge {
+        private boolean onHome() {
+            String u = currentWeb().getUrl();
+            return u == null || HOME.equals(u);
+        }
+
+        @JavascriptInterface
+        public void setEditMode(boolean on) {
+            runOnUiThread(() -> {
+                if (!onHome()) return;
+                homeEditMode = on;
+                loadHome(currentWeb());
+            });
+        }
+
+        @JavascriptInterface
+        public void deleteShortcut(int index) {
+            runOnUiThread(() -> {
+                if (!onHome()) return;
+                List<String[]> list = new ArrayList<>(homeShortcuts());
+                if (index >= 0 && index < list.size()) {
+                    list.remove(index);
+                    saveHomeShortcuts(list);
+                    loadHome(currentWeb());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void addShortcut() {
+            runOnUiThread(() -> {
+                if (!onHome()) return;
+                LinearLayout form = new LinearLayout(MainActivity.this);
+                form.setOrientation(LinearLayout.VERTICAL);
+                EditText name = new EditText(MainActivity.this);
+                name.setHint("名前（例: YouTube）");
+                EditText url = new EditText(MainActivity.this);
+                url.setHint("URL（例: https://youtube.com）");
+                form.addView(name);
+                form.addView(url);
+                AlertDialog add = new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("ショートカットを追加")
+                        .setView(form)
+                        .setPositiveButton("追加", (dd, w) -> {
+                            String n = name.getText().toString().trim();
+                            String u = url.getText().toString().trim();
+                            if (n.isEmpty() || u.isEmpty()) return;
+                            if (!u.startsWith("http")) u = "https://" + u;
+                            List<String[]> list = new ArrayList<>(homeShortcuts());
+                            list.add(new String[]{n, u});
+                            saveHomeShortcuts(list);
+                            loadHome(currentWeb());
+                        })
+                        .setNegativeButton("キャンセル", null)
+                        .show();
+                bottomize(add);
+            });
+        }
+
+        @JavascriptInterface
+        public void cycleBg() {
+            runOnUiThread(() -> {
+                if (!onHome()) return;
+                String[] colors = {"#111827", "#0f172a", "#1c1917", "#052e16",
+                        "#2e1065", "#500724",
+                        "linear-gradient(160deg,#0f172a,#312e81)",
+                        "linear-gradient(160deg,#111827,#7c2d12)",
+                        "linear-gradient(160deg,#022c22,#134e4a)"};
+                String cur = prefs.getString("homeBg", colors[0]);
+                int idx = 0;
+                for (int i = 0; i < colors.length; i++) {
+                    if (colors[i].equals(cur)) idx = i;
+                }
+                prefs.edit().putString("homeBg",
+                        colors[(idx + 1) % colors.length]).apply();
+                loadHome(currentWeb());
+            });
+        }
+
+        @JavascriptInterface
+        public void cycleColumns() {
+            runOnUiThread(() -> {
+                if (!onHome()) return;
+                int cur = prefs.getInt("homeColumns", isTablet ? 4 : 3);
+                prefs.edit().putInt("homeColumns", cur >= 5 ? 2 : cur + 1).apply();
+                loadHome(currentWeb());
+            });
+        }
+
+        @JavascriptInterface
+        public void toggleClock() {
+            runOnUiThread(() -> {
+                if (!onHome()) return;
+                prefs.edit().putBoolean("homeClock",
+                        !prefs.getBoolean("homeClock", true)).apply();
+                loadHome(currentWeb());
+            });
+        }
+
+        @JavascriptInterface
+        public void toggleStats() {
+            runOnUiThread(() -> {
+                if (!onHome()) return;
+                prefs.edit().putBoolean("homeStats",
+                        !prefs.getBoolean("homeStats", true)).apply();
+                loadHome(currentWeb());
+            });
+        }
+
+        @JavascriptInterface
+        public void toggleSearch() {
+            runOnUiThread(() -> {
+                if (!onHome()) return;
+                prefs.edit().putBoolean("homeSearch",
+                        !prefs.getBoolean("homeSearch", true)).apply();
+                loadHome(currentWeb());
+            });
+        }
+
+        @JavascriptInterface
+        public void editTitle() {
+            runOnUiThread(() -> {
+                if (!onHome()) return;
+                EditText input = new EditText(MainActivity.this);
+                input.setText(prefs.getString("homeTitle", "片手ブラウザ"));
+                AlertDialog edit = new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("タイトル")
+                        .setView(input)
+                        .setPositiveButton("保存", (dd, w) -> {
+                            prefs.edit().putString("homeTitle",
+                                    input.getText().toString().trim()).apply();
+                            loadHome(currentWeb());
+                        })
+                        .setNegativeButton("キャンセル", null)
+                        .show();
+                bottomize(edit);
+            });
+        }
     }
 
     private void saveTabs() {
