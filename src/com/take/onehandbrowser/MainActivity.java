@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 28;
-    private static final String VERSION_NAME = "0.28";
+    private static final int VERSION_CODE = 29;
+    private static final String VERSION_NAME = "0.29";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -2967,6 +2967,19 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 String[] urls = {
+                        "https://clients2.google.com/service/update2/crx"
+                                + "?response=redirect&os=win&arch=x64"
+                                + "&os_arch=x86_64&nacl_arch=x86-64"
+                                + "&prod=chromiumcrx&prodchannel="
+                                + "&prodversion=131.0.6778.86&lang=ja"
+                                + "&acceptformat=crx3&x=id%3D" + id + "%26uc",
+                        "https://clients2.google.com/service/update2/crx"
+                                + "?response=redirect&os=win&arch=x64"
+                                + "&os_arch=x86_64&nacl_arch=x86-64"
+                                + "&prod=chromecrx&prodchannel="
+                                + "&prodversion=131.0.6778.86&lang=ja"
+                                + "&acceptformat=crx2,crx3&x=id%3D" + id
+                                + "%26installsource%3Dondemand%26uc",
                         "https://clients2.google.com/service/update2/crx"
                                 + "?response=redirect&prodversion=131.0"
                                 + "&acceptformat=crx3&x=id%3D" + id + "%26uc",
