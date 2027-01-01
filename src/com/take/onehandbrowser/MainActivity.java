@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 24;
-    private static final String VERSION_NAME = "0.24";
+    private static final int VERSION_CODE = 25;
+    private static final String VERSION_NAME = "0.25";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -1000,12 +1000,18 @@ public class MainActivity extends Activity {
                         .append(".deleteShortcut(").append(i)
                         .append(")'>✕</button>");
             }
+            String host = Uri.parse(sc[1]).getHost();
+            String fav = host == null ? "" : "https://" + host + "/favicon.ico";
             links.append("<a href='")
                     .append(homeEditMode ? "#" : sc[1].replace("'", "%27"))
                     .append("'>")
                     .append("<span class='ico'>")
-                    .append(initial.replace("<", "&lt;"))
-                    .append("</span><span class='nm'>")
+                    .append(initial.replace("<", "&lt;"));
+            if (!fav.isEmpty()) {
+                links.append("<img class='fav' src='").append(fav)
+                        .append("' onerror='this.remove()'>");
+            }
+            links.append("</span><span class='nm'>")
                     .append(sc[0].replace("<", "&lt;"))
                     .append("</span></a></div>");
         }
@@ -1036,6 +1042,9 @@ public class MainActivity extends Activity {
                 + "white-space:nowrap}"
                 + "#clock{font-size:44px;font-weight:bold;margin:0 0 4px}"
                 + ".tile{position:relative}"
+                + ".ico{position:relative;overflow:hidden}"
+                + ".fav{position:absolute;inset:0;width:100%;height:100%;"
+                + "object-fit:contain;background:#fff;border-radius:50%}"
                 + ".del{position:absolute;top:-8px;right:-4px;z-index:2;"
                 + "width:34px;height:34px;border:0;border-radius:50%;"
                 + "background:#dc2626;color:#fff;font-size:16px;padding:0}"
