@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 22;
-    private static final String VERSION_NAME = "0.22";
+    private static final int VERSION_CODE = 23;
+    private static final String VERSION_NAME = "0.23";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -1222,7 +1222,7 @@ public class MainActivity extends Activity {
                 "window", "arrow-repeat", "gear", "info-circle", "house",
                 "palette"};
         GridView grid = new GridView(this);
-        grid.setNumColumns(isTablet ? 5 : 4);
+        grid.setNumColumns(3);
         grid.setPadding(dp(12), dp(12), dp(12), dp(12));
         grid.setVerticalSpacing(dp(8));
         grid.setHorizontalSpacing(dp(8));
@@ -1241,7 +1241,11 @@ public class MainActivity extends Activity {
                 tv.setTextColor(colors[2]);
                 tv.setTextSize(12);
                 tv.setGravity(Gravity.CENTER);
-                tv.setPadding(dp(4), dp(14), dp(4), dp(14));
+                tv.setMaxLines(2);
+                tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                tv.setPadding(dp(4), dp(10), dp(4), dp(10));
+                tv.setLayoutParams(new GridView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(92)));
                 GradientDrawable cell = new GradientDrawable();
                 cell.setColor(colors[1]);
                 cell.setCornerRadius(dp(16));
@@ -1259,7 +1263,14 @@ public class MainActivity extends Activity {
                 .setTitle("メニュー")
                 .setView(grid)
                 .show();
-        bottomize(holder[0]);
+        Window mw = holder[0].getWindow();
+        if (mw != null) {
+            mw.setGravity(Gravity.BOTTOM
+                    | (leftHanded ? Gravity.LEFT : Gravity.RIGHT));
+            int screenW = getResources().getDisplayMetrics().widthPixels;
+            int menuW = Math.min(dp(430), (int) (screenW * 0.92));
+            mw.setLayout(menuW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     private void handleMenu(int which) {
