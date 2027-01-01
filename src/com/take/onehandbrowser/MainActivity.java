@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 26;
-    private static final String VERSION_NAME = "0.26";
+    private static final int VERSION_CODE = 27;
+    private static final String VERSION_NAME = "0.27";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -2938,11 +2938,46 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "ストアから取得中…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
-                String url = "https://clients2.google.com/service/update2/crx"
-                        + "?response=redirect&prodversion=120.0"
-                        + "&acceptformat=crx2,crx3&x=id%3D" + id
-                        + "%26installsource%3Dondemand%26uc";
-                byte[] crx = fetchBytes(url);
+                String[] urls = {
+                        "https://clients2.google.com/service/update2/crx"
+                                + "?response=redirect&prodversion=131.0"
+                                + "&acceptformat=crx3&x=id%3D" + id + "%26uc",
+                        "https://clients2.google.com/service/update2/crx"
+                                + "?response=redirect&prod=chromiumcrx"
+                                + "&prodchannel=unknown&prodversion=131.0.0.0"
+                                + "&acceptformat=crx3&x=id%3D" + id
+                                + "%26installsource%3Dondemand%26uc",
+                        "https://clients2.google.com/service/update2/crx"
+                                + "?response=redirect&prodversion=120.0"
+                                + "&acceptformat=crx2,crx3&x=id%3D" + id
+                                + "%26installsource%3Dondemand%26uc"
+                };
+                byte[] crx = null;
+                String lastInfo = "";
+                for (String url : urls) {
+                    try {
+                        byte[] data = fetchBytes(url);
+                        boolean isCrx = data.length > 4
+                                && data[0] == 'C' && data[1] == 'r'
+                                && data[2] == '2' && data[3] == '4';
+                        boolean isZip = data.length > 4
+                                && data[0] == 'P' && data[1] == 'K';
+                        if (isCrx || isZip) {
+                            crx = data;
+                            break;
+                        }
+                        lastInfo = "size=" + data.length + " head="
+                                + new String(data, 0,
+                                        Math.min(60, data.length), "UTF-8")
+                                        .replaceAll("\\s+", " ");
+                    } catch (Exception e) {
+                        lastInfo = String.valueOf(e.getMessage());
+                    }
+                }
+                if (crx == null) {
+                    throw new java.io.IOException(
+                            "CRXを取得できませんでした (" + lastInfo + ")");
+                }
                 int pk = -1;
                 for (int i = 0; i + 3 < crx.length; i++) {
                     if (crx[i] == 'P' && crx[i + 1] == 'K'
