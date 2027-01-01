@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 19;
-    private static final String VERSION_NAME = "0.19";
+    private static final int VERSION_CODE = 20;
+    private static final String VERSION_NAME = "0.20";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -1053,31 +1053,89 @@ public class MainActivity extends Activity {
     }
 
     private void showTabs() {
-        String[] items = new String[tabs.size()];
-        for (int i = 0; i < tabs.size(); i++) {
-            String title = tabs.get(i).getTitle();
-            String url = tabs.get(i).getUrl();
-            items[i] = (i == current ? "● " : "　")
-                    + (title == null || title.isEmpty() ? "新しいタブ" : title)
-                    + "\n　" + (url == null ? "" : url);
-        }
-        ListView list = new ListView(this);
-        list.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_list_item_1, items));
+        int[] colors = themeColors();
+        GridView grid = new GridView(this);
+        grid.setNumColumns(isTablet ? 3 : 2);
+        grid.setPadding(dp(12), dp(12), dp(12), dp(12));
+        grid.setVerticalSpacing(dp(10));
+        grid.setHorizontalSpacing(dp(10));
+        grid.setBackgroundColor(colors[0]);
         final AlertDialog[] holder = new AlertDialog[1];
-        list.setOnItemClickListener((parent, view, pos, id) -> {
+        ArrayAdapter<Integer> adapter = new ArrayAdapter<Integer>(this, 0,
+                java.util.stream.IntStream.range(0, tabs.size())
+                        .boxed().toArray(Integer[]::new)) {
+            @Override public View getView(int pos, View convert, ViewGroup parent) {
+                LinearLayout cell = new LinearLayout(MainActivity.this);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setPadding(dp(12), dp(12), dp(12), dp(12));
+                GradientDrawable bg = new GradientDrawable();
+                bg.setColor(colors[1]);
+                bg.setCornerRadius(dp(18));
+                if (pos == current) {
+                    bg.setStroke(dp(3), Color.rgb(37, 99, 235));
+                }
+                cell.setBackground(bg);
+                cell.setMinimumHeight(dp(132));
+
+                LinearLayout top = new LinearLayout(MainActivity.this);
+                top.setOrientation(LinearLayout.HORIZONTAL);
+                top.setGravity(Gravity.CENTER_VERTICAL);
+                ImageView fav = new ImageView(MainActivity.this);
+                Bitmap icon = favicons.get(tabs.get(pos));
+                if (icon != null) {
+                    fav.setImageBitmap(icon);
+                } else {
+                    fav.setImageDrawable(iconDrawable("globe", colors[3], 22));
+                }
+                top.addView(fav, new LinearLayout.LayoutParams(dp(26), dp(26)));
+                TextView domain = new TextView(MainActivity.this);
+                String url = tabs.get(pos).getUrl();
+                String host = url == null || HOME.equals(url) ? "ホーム"
+                        : Uri.parse(url).getHost();
+                domain.setText(host == null ? "" : host);
+                domain.setTextSize(12);
+                domain.setTextColor(colors[3]);
+                domain.setSingleLine(true);
+                domain.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                domain.setPadding(dp(8), 0, dp(4), 0);
+                top.addView(domain, new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView close = new TextView(MainActivity.this);
+                close.setText("✕");
+                close.setTextSize(17);
+                close.setTextColor(colors[3]);
+                close.setPadding(dp(10), dp(4), dp(6), dp(4));
+                close.setOnClickListener(v -> {
+                    closeTab(pos);
+                    if (holder[0] != null) holder[0].dismiss();
+                    showTabs();
+                });
+                top.addView(close);
+                cell.addView(top);
+
+                TextView title = new TextView(MainActivity.this);
+                String t = tabs.get(pos).getTitle();
+                if (t == null || t.isEmpty() || HOME.equals(url)) {
+                    t = HOME.equals(url) ? "ホーム" : "新しいタブ";
+                }
+                title.setText(t);
+                title.setTextSize(15);
+                title.setTextColor(colors[2]);
+                title.setMaxLines(3);
+                title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                title.setPadding(0, dp(10), 0, 0);
+                cell.addView(title);
+                return cell;
+            }
+        };
+        grid.setAdapter(adapter);
+        grid.setOnItemClickListener((parent, view, pos, id) -> {
             showTab(pos);
             if (holder[0] != null) holder[0].dismiss();
         });
-        list.setOnItemLongClickListener((parent, view, pos, id) -> {
-            closeTab(pos);
-            if (holder[0] != null) holder[0].dismiss();
-            Toast.makeText(this, "タブを閉じました（長押し）", Toast.LENGTH_SHORT).show();
-            return true;
-        });
         holder[0] = new AlertDialog.Builder(this)
-                .setTitle("タブ（長押しで閉じる）")
-                .setView(list)
+                .setTitle("タブ（" + tabs.size() + "）")
+                .setView(grid)
                 .setPositiveButton("新しいタブ", (d, w) -> newTab(HOME, true))
                 .setNeutralButton("閉じたタブを復元", (d, w) -> restoreClosedTab())
                 .setNegativeButton("キャンセル", null)
