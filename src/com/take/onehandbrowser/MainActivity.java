@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 29;
-    private static final String VERSION_NAME = "0.29";
+    private static final int VERSION_CODE = 30;
+    private static final String VERSION_NAME = "0.30";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -611,9 +611,22 @@ public class MainActivity extends Activity {
                     if (host != null) {
                         String dest2 = req.getRequestHeaders()
                                 .get("Sec-Fetch-Dest");
-                        boolean isImage = "image".equals(dest2);
+                        boolean isImage = "image".equals(dest2)
+                                || req.getUrl().toString().matches(
+                                        "(?i).*\\.(png|jpe?g|gif|webp|svg|avif)"
+                                                + "(\\?.*)?$");
+                        boolean strongAdHost = host.contains("doubleclick")
+                                || host.contains("googlesyndication")
+                                || host.contains("adservice")
+                                || host.startsWith("ads.")
+                                || host.startsWith("ad.")
+                                || host.contains(".ads.")
+                                || host.contains("banner")
+                                || host.contains("adnxs")
+                                || host.contains("criteo");
                         if (!exceptionHosts.contains(host)
-                                && (isFilterBlocked(host)
+                                && ((isFilterBlocked(host)
+                                        && (!isImage || strongAdHost))
                                 || (!isImage && matchesUrlPattern(
                                         req.getUrl().toString())))) {
                             blockedCount.incrementAndGet();
@@ -621,6 +634,7 @@ public class MainActivity extends Activity {
                                     new ByteArrayInputStream(new byte[0]));
                         }
                         for (String blocked : blockedHosts) {
+                            if (isImage && !strongAdHost) break;
                             if (host.equals(blocked) || host.endsWith("." + blocked)) {
                                 blockedCount.incrementAndGet();
                                 return new WebResourceResponse("text/plain", "utf-8",
@@ -655,9 +669,13 @@ public class MainActivity extends Activity {
                         if (!cosmeticSelectors.isEmpty()) {
                             StringBuilder css = new StringBuilder();
                             int limit = Math.min(cosmeticSelectors.size(), 800);
+                            boolean firstSel = true;
                             for (int i = 0; i < limit; i++) {
-                                if (i > 0) css.append(',');
-                                css.append(cosmeticSelectors.get(i));
+                                String sel = cosmeticSelectors.get(i);
+                                if (sel.contains("img")) continue;
+                                if (!firstSel) css.append(',');
+                                css.append(sel);
+                                firstSel = false;
                             }
                             js.append("try{var st2=document.createElement('style');"
                                     + "st2.textContent=")
