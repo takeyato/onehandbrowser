@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IMPORT = 1003;
     private static final int REQ_EXPORT = 1004;
-    private static final int VERSION_CODE = 23;
-    private static final String VERSION_NAME = "0.23";
+    private static final int VERSION_CODE = 24;
+    private static final String VERSION_NAME = "0.24";
     private static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/takeyato/onehandbrowser/main/version.json";
     private static final String DEFAULT_CONFIG_URL =
@@ -279,7 +279,7 @@ public class MainActivity extends Activity {
         tabStripScroll.setBackgroundColor(Color.rgb(17, 24, 39));
         tabStrip = new LinearLayout(this);
         tabStrip.setOrientation(LinearLayout.HORIZONTAL);
-        tabStrip.setPadding(dp(6), dp(6), dp(6), dp(2));
+        tabStrip.setPadding(dp(4), dp(3), dp(4), dp(1));
         tabStripScroll.addView(tabStrip);
         tabStripScroll.setVisibility(isTablet ? View.VISIBLE : View.GONE);
         root.addView(tabStripScroll, new LinearLayout.LayoutParams(
@@ -344,7 +344,7 @@ public class MainActivity extends Activity {
 
         bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
-        bottomBar.setPadding(dp(6), dp(6), dp(6), dp(6));
+        bottomBar.setPadding(dp(4), dp(3), dp(4), dp(3));
         bottomBar.setBackgroundColor(Color.rgb(17, 24, 39));
         addressRow = new LinearLayout(this);
         addressRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -366,13 +366,13 @@ public class MainActivity extends Activity {
         address.setHint("検索またはURL");
         address.setHintTextColor(Color.rgb(156, 163, 175));
         address.setTextColor(Color.WHITE);
-        address.setTextSize(15);
+        address.setTextSize(14);
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         address.setImeOptions(EditorInfo.IME_ACTION_GO);
         address.setPadding(dp(14), 0, dp(14), 0);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.rgb(31, 41, 55));
-        bg.setCornerRadius(dp(24));
+        bg.setCornerRadius(dp(20));
         address.setBackground(bg);
         address.setSelectAllOnFocus(true);
         address.setThreshold(1);
@@ -446,7 +446,7 @@ public class MainActivity extends Activity {
     private void refreshIcons() {
         int color = themeColors()[2];
         boolean labels = prefs.getBoolean("buttonLabels", true);
-        int size = labels ? 22 : 26;
+        int size = labels ? 20 : 24;
         backBtn.setCompoundDrawables(null,
                 iconDrawable("chevron-left", color, size), null, null);
         forwardBtn.setCompoundDrawables(null,
@@ -486,21 +486,21 @@ public class MainActivity extends Activity {
         bottomBar.removeAllViews();
         addressRow.removeAllViews();
         toolbarRow.removeAllViews();
-        int btnH = dp(isTablet ? 58 : 50);
+        int btnH = dp(isTablet ? 46 : 42);
         if (leftHanded) {
-            addressRow.addView(reloadBtn, new LinearLayout.LayoutParams(dp(52), btnH));
+            addressRow.addView(reloadBtn, new LinearLayout.LayoutParams(dp(44), btnH));
             addressRow.addView(address, new LinearLayout.LayoutParams(
-                    0, dp(isTablet ? 52 : 46), 1f));
-            addressRow.addView(shieldBtn, new LinearLayout.LayoutParams(dp(64), btnH));
+                    0, dp(isTablet ? 42 : 38), 1f));
+            addressRow.addView(shieldBtn, new LinearLayout.LayoutParams(dp(56), btnH));
             View[] order = {menuBtn, tabBtn, homeBtn, forwardBtn, backBtn};
             for (View v : order) {
                 toolbarRow.addView(v, new LinearLayout.LayoutParams(0, btnH, 1f));
             }
         } else {
-            addressRow.addView(shieldBtn, new LinearLayout.LayoutParams(dp(64), btnH));
+            addressRow.addView(shieldBtn, new LinearLayout.LayoutParams(dp(56), btnH));
             addressRow.addView(address, new LinearLayout.LayoutParams(
-                    0, dp(isTablet ? 52 : 46), 1f));
-            addressRow.addView(reloadBtn, new LinearLayout.LayoutParams(dp(52), btnH));
+                    0, dp(isTablet ? 42 : 38), 1f));
+            addressRow.addView(reloadBtn, new LinearLayout.LayoutParams(dp(44), btnH));
             View[] order = {backBtn, forwardBtn, homeBtn, tabBtn, menuBtn};
             for (View v : order) {
                 toolbarRow.addView(v, new LinearLayout.LayoutParams(0, btnH, 1f));
@@ -1796,7 +1796,7 @@ public class MainActivity extends Activity {
         plus.setTextSize(20);
         plus.setOnClickListener(v -> newTab(HOME, true));
         if (leftHanded) {
-            tabStrip.addView(plus, new LinearLayout.LayoutParams(dp(56), dp(48)));
+            tabStrip.addView(plus, new LinearLayout.LayoutParams(dp(48), dp(48)));
         }
         int chipWidth = dp(180);
         for (int i = 0; i < tabs.size(); i++) {
@@ -1844,12 +1844,12 @@ public class MainActivity extends Activity {
             chip.setOnClickListener(v -> showTab(index));
             chip.setOnLongClickListener(v -> { closeTab(index); return true; });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    chipWidth, dp(64));
+                    chipWidth, dp(48));
             lp.setMargins(dp(3), 0, dp(3), 0);
             tabStrip.addView(chip, lp);
         }
         if (!leftHanded) {
-            tabStrip.addView(plus, new LinearLayout.LayoutParams(dp(56), dp(48)));
+            tabStrip.addView(plus, new LinearLayout.LayoutParams(dp(48), dp(48)));
         }
     }
 
